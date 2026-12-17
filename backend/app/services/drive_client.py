@@ -131,7 +131,10 @@ class DriveClient:
         return created["id"]
 
     def upsert_text(self, parent_id: str, name: str, content: str) -> str:
-        media = MediaInMemoryUpload(content.encode("utf-8"), mimetype="application/json", resumable=False)
+        return self.upsert_bytes(parent_id, name, content.encode("utf-8"), "application/json")
+
+    def upsert_bytes(self, parent_id: str, name: str, content: bytes, mime_type: str) -> str:
+        media = MediaInMemoryUpload(content, mimetype=mime_type, resumable=False)
         existing = next(
             (
                 child

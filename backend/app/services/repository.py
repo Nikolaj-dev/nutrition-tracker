@@ -121,6 +121,16 @@ async def save_photo(session: AsyncSession, file_id: str, mime_type: str, conten
     return True
 
 
+async def set_photo_for_item(session: AsyncSession, item_name: str, file_id: str) -> int:
+    rows = await session.scalars(select(NutritionEntry).where(NutritionEntry.item_name == item_name))
+    updated = 0
+    for row in rows:
+        if row.photo_file_id != file_id:
+            row.photo_file_id = file_id
+            updated += 1
+    return updated
+
+
 async def add_log(session: AsyncSession, sync_type: str, status: str, items_processed: int, details: str) -> None:
     session.add(
         SyncLog(

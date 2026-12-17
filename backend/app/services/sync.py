@@ -15,9 +15,17 @@ from app.schemas.nutrition import InboxEntry
 from app.services.gemini_parser import inbox_document
 from app.services.inbox_paste import parse_inbox_text
 from app.services.backup import backup_location, build_daily_backup, dump_backup
-from app.services.media_images import ensure_product_image
+from app.services.media_images import ensure_product_image, existing_media_path, has_raster_image, media_mime, product_slug
 from app.services.drive_client import DriveClient, DriveNotConfigured, load_credentials, token_path_for
-from app.services.repository import add_log, entries_for_date, ensure_settings, missing_photo_ids, save_photo, upsert_entry
+from app.services.repository import (
+    add_log,
+    entries_for_date,
+    ensure_settings,
+    missing_photo_ids,
+    save_photo,
+    set_photo_for_item,
+    upsert_entry,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +102,7 @@ class DriveSyncService:
             backup = await self._push_dates_unlocked(dates)
             details = f"Записано: {len(entries)}."
             if drawn:
-                details += f" Нарисовано картинок: {drawn}."
+                details += f" Сгенерировано фото: {drawn}."
             details += photo_note
             problems = photo_problems + draw_problems
             if problems:
@@ -129,7 +137,7 @@ class DriveSyncService:
                 drive_errors.append(backup.details)
             details = f"Записано: {len(entries)}."
             if drawn:
-                details += f" Нарисовано картинок: {drawn}."
+                details += f" Сгенерировано фото: {drawn}."
             if draw_problems:
                 details += " Ошибки: " + "; ".join(draw_problems)
             drive_status = "error" if drive_errors or uploaded != len(entries) else "success"
@@ -219,7 +227,7 @@ class DriveSyncService:
         if saved_photos:
             details += f" Новых фото: {saved_photos}."
         if drawn:
-            details += f" Нарисовано картинок: {drawn}."
+            details += f" Сгенерировано фото: {drawn}."
         if errors:
             details += " Ошибки: " + "; ".join(errors)
         await self._log(sync_type, inbox_status, processed, details)
@@ -252,11 +260,36 @@ class DriveSyncService:
         names = sorted({name for name, photo_id in rows if name and not photo_id})
         created = 0
         problems: list[str] = []
+        client: DriveClient | None = None
+        photos_folder = self.settings.gdrive_photos_folder_id.strip()
+        if photos_folder:
+            try:
+                client = self._client()
+            except Exception as exc:
+                problems.append(f"Диск для фото: {exc}")
         for name in names:
             try:
-                if await asyncio.to_thread(ensure_product_image, name):
+                made = await asyncio.to_thread(ensure_product_image, name, None, allow_ai=True)
+                path = existing_media_path(name)
+                if not path or not has_raster_image(name):
+                    await asyncio.to_thread(ensure_product_image, name, None, allow_ai=False)
+                    continue
+                if made:
                     created += 1
+                if client and photos_folder:
+                    content = path.read_bytes()
+                    mime = media_mime(path)
+                    file_name = f"{product_slug(name)}{path.suffix.lower()}"
+                    file_id = await asyncio.to_thread(client.upsert_bytes, photos_folder, file_name, content, mime)
+                    async with SessionLocal() as session:
+                        await save_photo(session, file_id, mime, content)
+                        await set_photo_for_item(session, name, file_id)
+                        await session.commit()
             except Exception as exc:
+                try:
+                    await asyncio.to_thread(ensure_product_image, name, None, allow_ai=False)
+                except Exception:
+                    pass
                 problems.append(f"{name}: {exc}")
         return created, problems
 

@@ -25,10 +25,12 @@ services:
       GOOGLE_CREDENTIALS_PATH: ${GOOGLE_CREDENTIALS_PATH:-/app/secrets/credentials.json}
       GDRIVE_INBOX_FOLDER_ID: ${GDRIVE_INBOX_FOLDER_ID:-}
       GDRIVE_BACKUPS_FOLDER_ID: ${GDRIVE_BACKUPS_FOLDER_ID:-}
+      GDRIVE_PHOTOS_FOLDER_ID: ${GDRIVE_PHOTOS_FOLDER_ID:-}
       MEDIA_DIR: /app/Media
       SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-8}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_IMAGE_MODEL: ${GEMINI_IMAGE_MODEL:-gemini-2.5-flash-image}
     volumes:
       - ./secrets:/app/secrets:ro
       - ./Media:/app/Media

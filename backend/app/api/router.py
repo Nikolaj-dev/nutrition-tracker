@@ -16,7 +16,7 @@ from app.services.gemini_parser import FoodText, GeminiNotConfigured, GeminiPars
 from app.services.backup import canonical_entry
 from app.services.calculator import build_history, summarize, zone_for
 from app.services.ids import allocate_entry_id, entry_id_base
-from app.services.media_images import MEDIA_FILENAME_RE, image_url_for, media_directory
+from app.services.media_images import MEDIA_FILENAME_RE, image_url_for, media_directory, media_mime
 from app.services.photos import PHOTO_ID_RE, aggregate_products
 from app.services.repository import (
     count_entries,
@@ -231,7 +231,7 @@ async def generated_media(filename: str):
     path = (media_directory() / filename).resolve()
     if path.parent != media_directory().resolve() or not path.is_file():
         raise HTTPException(status_code=404, detail="Картинка не найдена")
-    return FileResponse(path, media_type="image/svg+xml", headers={"Cache-Control": "private, max-age=86400"})
+    return FileResponse(path, media_type=media_mime(path), headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/photos/{file_id}")
