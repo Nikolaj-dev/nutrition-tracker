@@ -1,0 +1,240 @@
+import asyncio
+import json
+import logging
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from sqlalchemy import delete
+
+from app.core.config import get_settings
+from app.core.timeutil import now_tz
+from app.db.models import NutritionEntry, UserSettings
+from app.db.session import SessionLocal
+from app.schemas.nutrition import InboxEntry
+from app.services.backup import backup_location, build_daily_backup, dump_backup
+from app.services.drive_client import DriveClient, DriveNotConfigured
+from app.services.repository import add_log, entries_for_date, ensure_settings, upsert_entry
+
+logger = logging.getLogger(__name__)
+
+TARGET_KEYS = ("daily_calorie_target", "maintenance_calories", "daily_water_target_ml")
+
+
+@dataclass
+class SyncResult:
+    status: str
+    items_processed: int
+    details: str
+
+
+def clip(text: str) -> str:
+    compact = " ".join(str(text).split())
+    return compact[:2000]
+
+
+class DriveSyncService:
+    def __init__(self) -> None:
+        self.settings = get_settings()
+        self.lock = asyncio.Lock()
+
+    def configured(self) -> bool:
+        path = Path(self.settings.google_credentials_path)
+        return bool(self.settings.gdrive_inbox_folder_id and self.settings.gdrive_backups_folder_id and path.is_file())
+
+    def _client(self) -> DriveClient:
+        if not self.settings.gdrive_inbox_folder_id or not self.settings.gdrive_backups_folder_id:
+            raise DriveNotConfigured("В .env не заданы ID папок Google Диска")
+        path = Path(self.settings.google_credentials_path)
+        if not path.is_file():
+            raise DriveNotConfigured("Не найден файл ключа сервисного аккаунта")
+        return DriveClient(str(path))
+
+    async def _log(self, sync_type: str, status: str, items_processed: int, details: str) -> None:
+        async with SessionLocal() as session:
+            await add_log(session, sync_type, status, items_processed, clip(details))
+
+    async def sync_inbox(self, sync_type: str, push_today: bool) -> SyncResult:
+        async with self.lock:
+            return await self._sync_inbox_unlocked(sync_type, push_today)
+
+    async def scheduled(self) -> None:
+        if not self.configured():
+            logger.info("scheduled sync skipped: Google Drive is not configured")
+            return
+        try:
+            await self.sync_inbox("scheduled_inbox", push_today=False)
+        except Exception:
+            logger.exception("scheduled inbox sync failed")
+
+    async def push_dates(self, days: list[date]) -> SyncResult:
+        unique = sorted(set(days))
+        if not unique:
+            return SyncResult("success", 0, "Нет дат для бэкапа")
+        async with self.lock:
+            return await self._push_dates_unlocked(unique)
+
+    async def restore_all(self) -> SyncResult:
+        async with self.lock:
+            return await self._restore_unlocked()
+
+    async def _sync_inbox_unlocked(self, sync_type: str, push_today: bool) -> SyncResult:
+        try:
+            client = self._client()
+            files = await asyncio.to_thread(client.list_json_files, self.settings.gdrive_inbox_folder_id)
+        except Exception as exc:
+            details = clip(f"Не удалось прочитать Inbox: {exc}")
+            await self._log(sync_type, "error", 0, details)
+            return SyncResult("error", 0, details)
+
+        processed = 0
+        errors: list[str] = []
+        affected: set[date] = set()
+        for file in files:
+            try:
+                text = await asyncio.to_thread(client.download_text, file["id"])
+                raw = json.loads(text)
+                if not isinstance(raw, dict):
+                    raise ValueError("JSON должен быть объектом")
+                entry = InboxEntry.model_validate(raw)
+                async with SessionLocal() as session:
+                    await upsert_entry(session, entry, raw)
+                    await session.commit()
+                affected.add(entry.consumed_date)
+                processed += 1
+                try:
+                    await asyncio.to_thread(client.delete_file, file["id"])
+                except Exception as exc:
+                    errors.append(f"{file['name']}: записано в БД, но не удалено из Inbox ({exc})")
+            except Exception as exc:
+                errors.append(f"{file['name']}: {exc}")
+
+        if push_today:
+            affected.add(now_tz().date())
+
+        backup = await self._push_dates_with_client(client, sorted(affected))
+        inbox_status = "error" if errors else "success"
+        details = f"Файлов обработано: {processed}."
+        if errors:
+            details += " Ошибки: " + "; ".join(errors)
+        await self._log(sync_type, inbox_status, processed, details)
+        if backup.status == "error":
+            return SyncResult("error", processed, clip(f"{details} {backup.details}"))
+        if errors:
+            return SyncResult("error", processed, clip(details))
+        return SyncResult("success", processed, clip(details))
+
+    async def _push_dates_unlocked(self, days: list[date]) -> SyncResult:
+        try:
+            client = self._client()
+        except Exception as exc:
+            details = clip(str(exc))
+            await self._log("backup_push", "error", 0, details)
+            return SyncResult("error", 0, details)
+        return await self._push_dates_with_client(client, days)
+
+    async def _push_dates_with_client(self, client: DriveClient, days: list[date]) -> SyncResult:
+        if not days:
+            return SyncResult("success", 0, "Бэкап не требовался")
+        errors: list[str] = []
+        for day in days:
+            try:
+                await self._push_day(client, day)
+            except Exception as exc:
+                errors.append(f"{day.isoformat()}: {exc}")
+        status = "error" if errors else "success"
+        details = f"Дней выгружено: {len(days) - len(errors)}."
+        if errors:
+            details += " Ошибки: " + "; ".join(errors)
+        await self._log("backup_push", status, len(days), details)
+        return SyncResult(status, len(days) - len(errors), clip(details))
+
+    async def _push_day(self, client: DriveClient, day: date) -> None:
+        async with SessionLocal() as session:
+            settings = await ensure_settings(session)
+            rows = await entries_for_date(session, day)
+            payload = build_daily_backup(day, rows, settings, now_tz())
+        text = dump_backup(payload)
+
+        def upload() -> None:
+            month_name, week_name, file_name = backup_location(day)
+            month_id = client.ensure_folder(self.settings.gdrive_backups_folder_id, month_name)
+            week_id = client.ensure_folder(month_id, week_name)
+            client.upsert_text(week_id, file_name, text)
+
+        await asyncio.to_thread(upload)
+
+    async def _restore_unlocked(self) -> SyncResult:
+        try:
+            client = self._client()
+            raw_files = await asyncio.to_thread(client.collect_backup_payloads, self.settings.gdrive_backups_folder_id)
+            days = [_parse_backup(name, payload) for name, payload in raw_files]
+            days.sort(key=lambda item: (item["date"], item["name"]))
+        except Exception as exc:
+            details = clip(f"Не удалось прочитать Backups: {exc}")
+            await self._log("disaster_restore", "error", 0, details)
+            return SyncResult("error", 0, details)
+
+        targets = _newest_targets(days)
+        entry_count = 0
+        try:
+            async with SessionLocal() as session:
+                await session.execute(delete(NutritionEntry))
+                for day in days:
+                    for model, raw in day["entries"]:
+                        await upsert_entry(session, model, raw)
+                        entry_count += 1
+                if targets is not None:
+                    await _apply_targets(session, targets)
+                await session.commit()
+        except Exception as exc:
+            details = clip(f"Не удалось записать восстановленные данные: {exc}")
+            await self._log("disaster_restore", "error", 0, details)
+            return SyncResult("error", 0, details)
+
+        await self._log("disaster_restore", "success", entry_count, f"Восстановлено записей: {entry_count}")
+        inbox = await self._sync_inbox_unlocked("manual_inbox", push_today=False)
+        if inbox.status == "error":
+            return SyncResult("error", entry_count, clip(f"Бэкапы восстановлены ({entry_count}). Inbox: {inbox.details}"))
+        return SyncResult("success", entry_count + inbox.items_processed, clip(f"Бэкапы: {entry_count}. Inbox: {inbox.details}"))
+
+
+def _parse_backup(name: str, payload: dict) -> dict:
+    if not isinstance(payload, dict) or not isinstance(payload.get("entries"), list):
+        raise ValueError(f"{name}: нет массива entries")
+    raw_date = payload.get("date") or name.removesuffix(".json")
+    parsed_date = date.fromisoformat(str(raw_date))
+    entries = []
+    for raw in payload["entries"]:
+        if not isinstance(raw, dict):
+            raise ValueError(f"{name}: запись должна быть объектом")
+        entries.append((InboxEntry.model_validate(raw), raw))
+    targets = payload.get("targets") if isinstance(payload.get("targets"), dict) else {}
+    return {"date": parsed_date, "name": name, "entries": entries, "targets": targets}
+
+
+def _newest_targets(days: list[dict]) -> dict | None:
+    for day in reversed(days):
+        targets = day["targets"]
+        if all(key in targets for key in TARGET_KEYS):
+            return {key: int(targets[key]) for key in TARGET_KEYS}
+    return None
+
+
+async def _apply_targets(session, targets: dict) -> None:
+    row = await session.get(UserSettings, 1)
+    if row is None:
+        row = UserSettings(
+            id=1,
+            daily_calorie_target=targets["daily_calorie_target"],
+            maintenance_calories=targets["maintenance_calories"],
+            daily_water_target_ml=targets["daily_water_target_ml"],
+            current_weight_kg=95.0,
+            updated_at=now_tz(),
+        )
+        session.add(row)
+        return
+    row.daily_calorie_target = targets["daily_calorie_target"]
+    row.maintenance_calories = targets["maintenance_calories"]
+    row.daily_water_target_ml = targets["daily_water_target_ml"]
+    row.updated_at = now_tz()
