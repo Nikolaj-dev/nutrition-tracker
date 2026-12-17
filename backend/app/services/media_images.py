@@ -1,14 +1,21 @@
 import hashlib
+import json
 import re
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 from app.core.config import get_settings
+from app.services.photos import ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, sniff_image
 
 MEDIA_FILENAME_RE = re.compile(r"^[a-z0-9-]{1,64}\.(svg|png|jpe?g|webp)$")
 RASTER_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 PALETTE = ("#F6E3B8", "#D5EEF8", "#D9F0D0", "#F6D0D0", "#F8E7A8", "#E7D3C5", "#E5F0C8", "#F4C9D4")
-DEFAULT_IMAGE_MODEL = "gemini-2.5-flash-image"
+DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
 TRANSLIT = {
     "а": "a",
     "б": "b",
@@ -107,62 +114,124 @@ def render_product_svg(name: str) -> str:
     )
 
 
-def generate_product_image(name: str) -> tuple[bytes, str]:
+def find_product_image_urls(name: str) -> list[str]:
     label = " ".join(name.strip().split()) or "Продукт"
+    urls = _gemini_image_urls(label)
+    if urls:
+        return urls
+    urls = _commons_image_urls(label)
+    if urls:
+        return urls
+    raise RuntimeError("Не удалось найти ссылку на фото продукта")
+
+
+def _gemini_image_urls(label: str) -> list[str]:
     settings = get_settings()
     api_key = settings.gemini_api_key.strip()
     if not api_key:
-        raise RuntimeError("В .env не задан GEMINI_API_KEY")
+        return []
     from google import genai
     from google.genai import types
 
-    preferred = settings.gemini_image_model.strip() or DEFAULT_IMAGE_MODEL
-    models = [preferred]
-    for candidate in ("gemini-2.5-flash-image", "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image"):
-        if candidate not in models:
-            models.append(candidate)
-    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=90_000))
+    model = settings.gemini_model.strip() or DEFAULT_TEXT_MODEL
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=60_000))
     prompt = (
-        f"Создай реалистичную аппетитную фотографию продукта питания «{label}» "
-        "на чистом нейтральном фоне. Один предмет крупным планом, без текста, "
-        "без логотипов, без водяных знаков, квадратный кадр."
+        f"Найди в интернете прямую ссылку на фотографию продукта «{label}». "
+        "Нужна одна аппетитная фотография еды или напитка, желательно Wikimedia Commons, "
+        "Unsplash, Pexels или другой открытый CDN. Верни только JSON вида "
+        '{"image_url":"https://..."} без пояснений. Ссылка должна вести сразу на jpg/png/webp файл.'
     )
-    last_error: Exception | None = None
-    for model in models:
+    configs = [
+        types.GenerateContentConfig(temperature=0.2, tools=[types.Tool(google_search=types.GoogleSearch())]),
+        types.GenerateContentConfig(temperature=0.2),
+    ]
+    for config in configs:
         try:
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_modalities=["IMAGE"],
-                    image_config=types.ImageConfig(aspect_ratio="1:1"),
-                ),
-            )
+            response = client.models.generate_content(model=model, contents=prompt, config=config)
+        except Exception:
+            continue
+        urls = _urls_from_response(response)
+        if urls:
+            return urls
+    return []
+
+
+def _commons_image_urls(label: str) -> list[str]:
+    query = urllib.parse.quote(label)
+    api = (
+        "https://commons.wikimedia.org/w/api.php"
+        f"?action=query&generator=search&gsrsearch={query}&gsrlimit=8"
+        "&gsrnamespace=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json"
+    )
+    request = urllib.request.Request(api, headers={"User-Agent": "nutrition-tracker/1.0"}, method="GET")
+    context = ssl.create_default_context()
+    try:
+        import certifi
+
+        context = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    try:
+        with urllib.request.urlopen(request, timeout=30, context=context) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        return []
+    urls: list[str] = []
+    pages = ((payload.get("query") or {}).get("pages") or {})
+    for page in pages.values():
+        for info in page.get("imageinfo") or []:
+            mime = str(info.get("mime") or "")
+            url = info.get("thumburl") or info.get("url")
+            if url and mime.startswith("image/") and mime != "image/svg+xml":
+                urls.append(str(url))
+    return urls
+
+
+def download_image_url(url: str) -> tuple[bytes, str]:
+    cleaned = url.strip().rstrip(").,;]")
+    if not cleaned.lower().startswith(("http://", "https://")):
+        raise ValueError("Ссылка на фото должна быть http(s)")
+    request = urllib.request.Request(
+        cleaned,
+        headers={
+            "User-Agent": "Mozilla/5.0 (compatible; nutrition-tracker/1.0)",
+            "Accept": "image/jpeg,image/png,image/webp,image/*;q=0.8,*/*;q=0.5",
+        },
+        method="GET",
+    )
+    context = ssl.create_default_context()
+    try:
+        import certifi
+
+        context = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    try:
+        with urllib.request.urlopen(request, timeout=30, context=context) as response:
+            declared = str(response.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            data = response.read(MAX_IMAGE_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Не удалось скачать фото ({exc.code})") from exc
+    except Exception as exc:
+        raise RuntimeError(f"Не удалось скачать фото: {exc}") from exc
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("Фото больше 8 МБ")
+    if not data:
+        raise ValueError("Пустой файл фото")
+    return data, sniff_image(data, declared if declared in ALLOWED_IMAGE_TYPES else "")
+
+
+def fetch_product_image(name: str) -> tuple[bytes, str]:
+    last_error: Exception | None = None
+    for url in find_product_image_urls(name)[:5]:
+        try:
+            return download_image_url(url)
         except Exception as exc:
             last_error = exc
             continue
-        for candidate in getattr(response, "candidates", None) or []:
-            content = getattr(candidate, "content", None)
-            for part in getattr(content, "parts", None) or []:
-                inline = getattr(part, "inline_data", None)
-                data = getattr(inline, "data", None) if inline else None
-                mime = str(getattr(inline, "mime_type", "") or "image/png")
-                if data:
-                    if isinstance(data, str):
-                        import base64
-
-                        data = base64.b64decode(data)
-                    return bytes(data), mime
-        last_error = RuntimeError(f"{model}: Gemini не вернул картинку")
     if last_error is not None:
-        text = str(last_error)
-        if "RESOURCE_EXHAUSTED" in text or "429" in text:
-            raise RuntimeError(
-                "Квота Gemini на генерацию картинок исчерпана. "
-                "Проверьте биллинг и лимиты в Google AI Studio."
-            ) from last_error
-        raise RuntimeError(f"Gemini не сгенерировал картинку: {last_error}") from last_error
-    raise RuntimeError("Gemini не сгенерировал картинку")
+        raise RuntimeError(f"Не удалось скачать фото по ссылкам Gemini: {last_error}") from last_error
+    raise RuntimeError("Не удалось скачать фото по ссылкам Gemini")
 
 
 def ensure_product_image(name: str, directory: Path | None = None, *, allow_ai: bool = True) -> bool:
@@ -172,8 +241,10 @@ def ensure_product_image(name: str, directory: Path | None = None, *, allow_ai: 
         return False
 
     if allow_ai:
-        content, mime = generate_product_image(name)
-        suffix = ".jpg" if "jpeg" in mime else ".webp" if "webp" in mime else ".png"
+        content, mime = fetch_product_image(name)
+        if mime not in {"image/jpeg", "image/png", "image/webp"}:
+            raise ValueError("Нужна картинка JPEG, PNG или WEBP")
+        suffix = ".jpg" if mime == "image/jpeg" else ".webp" if mime == "image/webp" else ".png"
         path = folder / f"{product_slug(name)}{suffix}"
         if not MEDIA_FILENAME_RE.fullmatch(path.name):
             raise ValueError("Некорректное имя картинки продукта")
@@ -194,6 +265,46 @@ def ensure_product_image(name: str, directory: Path | None = None, *, allow_ai: 
     temporary.write_text(render_product_svg(name), encoding="utf-8")
     temporary.replace(svg_path)
     return True
+
+
+def _urls_from_response(response: object) -> list[str]:
+    found: list[str] = []
+    text = str(getattr(response, "text", "") or "")
+    if text.strip().startswith("{"):
+        try:
+            payload = json.loads(text)
+            for key in ("image_url", "url", "link"):
+                value = payload.get(key) if isinstance(payload, dict) else None
+                if isinstance(value, str) and value.strip():
+                    found.append(value.strip())
+        except json.JSONDecodeError:
+            pass
+    found.extend(URL_RE.findall(text))
+    for candidate in getattr(response, "candidates", None) or []:
+        meta = getattr(candidate, "grounding_metadata", None)
+        for chunk in getattr(meta, "grounding_chunks", None) or []:
+            image = getattr(chunk, "image", None)
+            uri = getattr(image, "image_uri", None) if image else None
+            if uri:
+                found.append(str(uri))
+            web = getattr(chunk, "web", None)
+            web_uri = getattr(web, "uri", None) if web else None
+            if web_uri and any(web_uri.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp")):
+                found.append(str(web_uri))
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for url in found:
+        value = url.strip().rstrip(").,;]")
+        lower = value.lower()
+        if lower in seen:
+            continue
+        if not lower.startswith(("http://", "https://")):
+            continue
+        if any(token in lower for token in ("google.com/search", "bing.com/images", "yandex.ru/images")):
+            continue
+        seen.add(lower)
+        cleaned.append(value)
+    return cleaned
 
 
 def image_url_for(item_name: str, photo_file_id: str | None) -> str:

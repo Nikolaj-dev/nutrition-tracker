@@ -291,10 +291,11 @@ class DriveSyncService:
                 except Exception:
                     pass
                 problems.append(f"{name}: {exc}")
-                if "квота" in str(exc).casefold() or "RESOURCE_EXHAUSTED" in str(exc):
+                text = str(exc).casefold()
+                if "квота" in text or "resource_exhausted" in text or "429" in text:
                     remaining = len(names) - names.index(name) - 1
                     if remaining:
-                        problems.append(f"Остальные {remaining} без фото пропущены из-за квоты Gemini")
+                        problems.append(f"Остальные {remaining} без фото пропущены из-за лимита Gemini")
                     break
         return created, problems
 

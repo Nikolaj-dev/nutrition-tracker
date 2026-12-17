@@ -1,5 +1,8 @@
+from types import SimpleNamespace
+
 from app.services.media_images import (
     MEDIA_FILENAME_RE,
+    _urls_from_response,
     ensure_product_image,
     existing_media_path,
     has_raster_image,
@@ -39,3 +42,23 @@ def test_raster_is_preferred(tmp_path):
     assert has_raster_image("Кофе", tmp_path) is True
     assert existing_media_path("Кофе", tmp_path).name.endswith(".png")
     assert media_mime(tmp_path / f"{slug}.png") == "image/png"
+
+
+def test_urls_from_gemini_json_and_grounding():
+    response = SimpleNamespace(
+        text='{"image_url":"https://upload.wikimedia.org/wikipedia/commons/a/a0/coffee.jpg"}',
+        candidates=[
+            SimpleNamespace(
+                grounding_metadata=SimpleNamespace(
+                    grounding_chunks=[
+                        SimpleNamespace(image=SimpleNamespace(image_uri="https://images.example/tea.png"), web=None),
+                        SimpleNamespace(image=None, web=SimpleNamespace(uri="https://cdn.example/bread.webp")),
+                    ]
+                )
+            )
+        ],
+    )
+    urls = _urls_from_response(response)
+    assert urls[0].endswith("coffee.jpg")
+    assert "https://images.example/tea.png" in urls
+    assert "https://cdn.example/bread.webp" in urls
