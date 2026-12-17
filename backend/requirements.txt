@@ -1,0 +1,12 @@
+fastapi>=0.115
+uvicorn[standard]>=0.32
+SQLAlchemy[asyncio]>=2.0.36
+asyncpg>=0.30
+psycopg[binary]>=3.2
+alembic>=1.14
+pydantic>=2.10
+pydantic-settings>=2.6
+APScheduler>=3.10,<4
+google-api-python-client>=2.150
+google-auth>=2.36
+tzdata>=2024.2

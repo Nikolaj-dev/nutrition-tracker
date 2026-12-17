@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nutrition_user
+      POSTGRES_PASSWORD: strong_password
+      POSTGRES_DB: nutrition_db
+      TZ: Asia/Qyzylorda
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nutrition_user -d nutrition_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-Asia/Qyzylorda}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://nutrition_user:strong_password@db:5432/nutrition_db}
+      GOOGLE_CREDENTIALS_PATH: ${GOOGLE_CREDENTIALS_PATH:-/app/secrets/credentials.json}
+      GDRIVE_INBOX_FOLDER_ID: ${GDRIVE_INBOX_FOLDER_ID:-}
+      GDRIVE_BACKUPS_FOLDER_ID: ${GDRIVE_BACKUPS_FOLDER_ID:-}
+      SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-8}
+    volumes:
+      - ./secrets:/app/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/sync/status')",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pg_data:
