@@ -291,6 +291,11 @@ class DriveSyncService:
                 except Exception:
                     pass
                 problems.append(f"{name}: {exc}")
+                if "квота" in str(exc).casefold() or "RESOURCE_EXHAUSTED" in str(exc):
+                    remaining = len(names) - names.index(name) - 1
+                    if remaining:
+                        problems.append(f"Остальные {remaining} без фото пропущены из-за квоты Gemini")
+                    break
         return created, problems
 
     async def _push_dates_unlocked(self, days: list[date]) -> SyncResult:
