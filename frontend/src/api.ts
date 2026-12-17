@@ -1,4 +1,4 @@
-import type { Dashboard, EntryDraft, History, Settings, SyncAction, SyncStatus } from "./types";
+import type { BulkResult, Dashboard, EntryDraft, History, ProductCatalog, QuickEntry, Settings, SyncAction, SyncStatus } from "./types";
 
 type ErrorBody = { detail?: unknown };
 
@@ -52,6 +52,30 @@ export function createEntry(body: EntryDraft): Promise<unknown> {
   return request("/api/entries", { method: "POST", body: JSON.stringify(body) });
 }
 
+export function importEntries(text: string): Promise<SyncAction> {
+  return request("/api/entries/import", { method: "POST", body: JSON.stringify({ text }) });
+}
+
+export function parseFood(text: string): Promise<{ entries: QuickEntry[] }> {
+  return request("/api/entries/parse", { method: "POST", body: JSON.stringify({ text }) });
+}
+
+export async function transcribeSpeech(audio: Blob): Promise<{ text: string }> {
+  const response = await fetch("/api/entries/transcribe", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": audio.type || "audio/webm" },
+    body: audio,
+  });
+  const text = await response.text();
+  const body = text ? (JSON.parse(text) as { text?: string; detail?: unknown }) : null;
+  if (!response.ok) throw new Error(errorMessage(body, response.status));
+  return { text: body?.text ?? "" };
+}
+
+export function saveBulk(entries: QuickEntry[]): Promise<BulkResult> {
+  return request("/api/entries/bulk", { method: "POST", body: JSON.stringify({ entries }) });
+}
+
 export function deleteEntry(id: string): Promise<void> {
   return request(`/api/entries/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
@@ -66,4 +90,8 @@ export function restoreAll(): Promise<SyncAction> {
 
 export function getSyncStatus(): Promise<SyncStatus> {
   return request("/api/sync/status");
+}
+
+export function getProducts(): Promise<ProductCatalog> {
+  return request("/api/products");
 }

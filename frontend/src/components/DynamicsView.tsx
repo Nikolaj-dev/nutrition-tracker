@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { getHistory } from "../api";
+import { useData } from "../dev/DevMode";
 import { formatNumber } from "../format";
 import type { History } from "../types";
 
@@ -8,11 +8,12 @@ export function DynamicsView() {
   const [days, setDays] = useState<7 | 30>(7);
   const [data, setData] = useState<History | null>(null);
   const [error, setError] = useState("");
+  const api = useData();
 
   useEffect(() => {
     let active = true;
     setError("");
-    getHistory(days)
+    api.getHistory(days)
       .then((history) => {
         if (active) setData(history);
       })
@@ -22,7 +23,7 @@ export function DynamicsView() {
     return () => {
       active = false;
     };
-  }, [days]);
+  }, [api, days]);
 
   const deficit = data?.cumulative_deficit_kcal ?? 0;
   const surplus = deficit < 0;

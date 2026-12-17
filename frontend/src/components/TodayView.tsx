@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Droplets, Plus, RefreshCw, Trash2, Utensils, X } from "lucide-react";
-import { createEntry, deleteEntry, getDashboard, syncNow } from "../api";
-import { formatDayLabel, formatNumber, formatTime, shiftDate, todayKey } from "../format";
+import { ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { FoodThumb } from "./FoodThumb";
+import { useData } from "../dev/DevMode";
+import { formatDayLabel, formatNumber, formatTime, macrosLabel, shiftDate, todayKey } from "../format";
 import type { Dashboard, EntryType } from "../types";
 import { DeficitRing } from "./DeficitRing";
+import { QuickEntry } from "./QuickEntry";
 
 type Draft = {
   entry_type: EntryType;
@@ -42,17 +44,22 @@ export function TodayView() {
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState("");
   const [editor, setEditor] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [paste, setPaste] = useState("");
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const requestId = useRef(0);
+  const api = useData();
+  const apiRef = useRef(api);
+  apiRef.current = api;
 
   async function load(selected = date) {
     const id = ++requestId.current;
     setLoading(true);
     setError("");
     try {
-      const dashboard = await getDashboard(selected);
+      const dashboard = await apiRef.current.getDashboard(selected);
       if (id === requestId.current) setData(dashboard);
     } catch (reason) {
       if (id === requestId.current) {
@@ -65,13 +72,13 @@ export function TodayView() {
 
   useEffect(() => {
     void load(date);
-  }, [date]);
+  }, [api, date]);
 
   async function onSync() {
     setSyncing(true);
     setSyncNote("");
     try {
-      const result = await syncNow();
+      const result = await api.syncNow();
       setSyncNote(result.details);
       await load(date);
     } catch (reason) {
@@ -86,7 +93,7 @@ export function TodayView() {
     setError("");
     try {
       if (!draft.item_name.trim()) throw new Error("Введите название");
-      await createEntry({
+      await api.createEntry({
         consumed_date: date,
         entry_type: draft.entry_type,
         item_name: draft.item_name.trim(),
@@ -107,10 +114,27 @@ export function TodayView() {
     }
   }
 
+  async function onImport() {
+    setSaving(true);
+    setError("");
+    try {
+      const result = await apiRef.current.importEntries(paste);
+      setPasteOpen(false);
+      setPaste("");
+      setSyncNote(result.details);
+      await load(date);
+      if (result.status !== "success") setError(result.details);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось записать JSON");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function onDelete(id: string) {
     setError("");
     try {
-      await deleteEntry(id);
+      await api.deleteEntry(id);
       setPendingDelete(null);
       await load(date);
     } catch (reason) {
@@ -166,27 +190,33 @@ export function TodayView() {
         </div>
       )}
 
-      <div className="flex items-center justify-between">
+      <QuickEntry onSaved={() => load(date)} />
+
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Приёмы пищи</h2>
-        <button type="button" onClick={() => setEditor(true)} className="inline-flex min-h-11 items-center gap-1 rounded-2xl bg-deficit px-3 text-sm font-semibold text-ink">
-          <Plus size={16} /> Добавить
-        </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setPasteOpen(true)} className="min-h-11 rounded-2xl border border-white/10 bg-slate-900/80 px-3 text-sm font-semibold">
+            Вставить JSON
+          </button>
+          <button type="button" onClick={() => setEditor(true)} className="inline-flex min-h-11 items-center gap-1 rounded-2xl bg-deficit px-3 text-sm font-semibold text-ink">
+            <Plus size={16} /> Добавить
+          </button>
+        </div>
       </div>
 
       <div className="space-y-2">
-        {data && data.entries.length === 0 && <p className="rounded-2xl border border-dashed border-white/15 px-4 py-6 text-center text-sm text-slate-400">Пока пусто. Записи появятся после синхронизации с Inbox или ручного добавления.</p>}
+        {data && data.entries.length === 0 && <p className="rounded-2xl border border-dashed border-white/15 px-4 py-6 text-center text-sm text-slate-400">Пока пусто. Вставьте JSON из чата или добавьте запись вручную.</p>}
         {data?.entries.map((entry) => (
           <article key={entry.id} className="rounded-2xl border border-white/10 bg-slate-900/80 p-3 backdrop-blur-md">
             <div className="flex items-start gap-3">
-              <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ${entry.entry_type === "drink" ? "bg-water/15 text-water" : "bg-deficit/15 text-deficit"}`}>
-                {entry.entry_type === "drink" ? <Droplets size={18} /> : <Utensils size={18} />}
-              </div>
+              <FoodThumb fileId={entry.photo_file_id} imageUrl={entry.image_url} name={entry.item_name} entryType={entry.entry_type} />
               <div className="min-w-0 flex-1">
                 <div className="text-xs text-slate-400">{formatTime(entry.recorded_at)}</div>
                 <div className="truncate font-semibold">{entry.item_name}</div>
                 {entry.amount_text && <div className="text-sm text-slate-400">{entry.amount_text}</div>}
+                <div className="text-xs text-slate-300">{macrosLabel(entry.protein, entry.fat, entry.carbs)}</div>
               </div>
-              <div className="rounded-xl bg-white/10 px-2 py-1 text-sm font-bold">{formatNumber(entry.calories, 0)}</div>
+              <div className="shrink-0 whitespace-nowrap pt-0.5 text-sm font-bold">{formatNumber(entry.calories, 0)} ккал</div>
             </div>
             <div className="mt-2 flex justify-end">
               {pendingDelete === entry.id ? (
@@ -203,6 +233,30 @@ export function TodayView() {
           </article>
         ))}
       </div>
+
+      {pasteOpen && (
+        <div className="fixed inset-0 z-30 grid place-items-end bg-black/60 p-3 sm:place-items-center">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-auto rounded-3xl border border-white/10 bg-ink p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-lg font-semibold">Вставить JSON</h3>
+              <button type="button" aria-label="Закрыть" onClick={() => setPasteOpen(false)} className="grid h-10 w-10 place-items-center rounded-xl">
+                <X size={18} />
+              </button>
+            </div>
+            <p className="mb-3 text-sm text-slate-400">Вставьте один или несколько JSON из чата, вместе с заголовками. Пустое photo можно оставить: карточка нарисуется сама.</p>
+            {error && <p className="mb-3 rounded-2xl border border-over/40 bg-over/10 px-3 py-2 text-sm text-red-200">{error}</p>}
+            <textarea
+              value={paste}
+              onChange={(event) => setPaste(event.target.value)}
+              placeholder={'{\n  "id": "2026-12-17_19-02-00_1",\n  "recorded_at": "2026-12-17T19:02:00+05:00",\n  "entry_type": "drink",\n  "item_name": "Кофе",\n  "amount_text": "~400 мл",\n  "grams_est": 400,\n  "calories": 8,\n  "protein": 0.4,\n  "fat": 0,\n  "carbs": 0.8,\n  "photo": ""\n}'}
+              className="min-h-64 w-full rounded-2xl border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs outline-none focus:border-deficit"
+            />
+            <button type="button" disabled={saving || !paste.trim()} onClick={() => void onImport()} className="mt-4 min-h-12 w-full rounded-2xl bg-deficit font-semibold text-ink disabled:opacity-60">
+              {saving ? "Записываю" : "Записать"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {editor && (
         <div className="fixed inset-0 z-30 grid place-items-end bg-black/60 p-3 sm:place-items-center">

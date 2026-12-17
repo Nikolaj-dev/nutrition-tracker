@@ -58,6 +58,27 @@ export function formatNumber(value: number, digits = 1): string {
   return value.toLocaleString("ru-RU", { maximumFractionDigits: digits });
 }
 
+export function macrosLabel(protein: number, fat: number, carbs: number): string {
+  return `Б ${formatNumber(protein)} г · Ж ${formatNumber(fat)} г · У ${formatNumber(carbs)} г`;
+}
+
+export function photoSrc(fileId: string | null | undefined): string | null {
+  if (!fileId) return null;
+  if (fileId.startsWith("dev:")) return `/dev-photos/${encodeURIComponent(fileId.slice(4))}`;
+  return `/api/photos/${encodeURIComponent(fileId)}`;
+}
+
+export function per100Label(entryType: "food" | "drink"): string {
+  return entryType === "drink" ? "на 100 мл" : "на 100 г";
+}
+
+export function timesLabel(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} раза`;
+  return `${count} раз`;
+}
+
 export function zoneColor(zone: Zone): string {
   if (zone === "warning") return "#F59E0B";
   if (zone === "over") return "#EF4444";
@@ -76,6 +97,7 @@ export function syncTypeLabel(syncType: string): string {
     manual_inbox: "Ручная проверка Inbox",
     backup_push: "Выгрузка бэкапа",
     disaster_restore: "Восстановление из Backups",
+    quick_entry: "Быстрый ввод",
   };
   return labels[syncType] ?? syncType;
 }

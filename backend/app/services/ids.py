@@ -7,6 +7,12 @@ import re
 ENTRY_ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_\d+)?$")
 
 
+def entry_sort_key(entry) -> tuple:
+    match = re.search(r"_(\d+)$", entry.id)
+    number = int(match.group(1)) if match else 0
+    return (entry.recorded_at, number, entry.id)
+
+
 def entry_id_base(recorded_at: datetime) -> str:
     return as_zone(recorded_at).strftime("%Y-%m-%d_%H-%M-%S")
 

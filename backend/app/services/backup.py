@@ -2,11 +2,12 @@ import json
 from datetime import date, datetime
 
 from app.core.timeutil import iso_seconds, month_cluster, num, week_cluster
+from app.services.ids import entry_sort_key
 from app.services.calculator import summarize
 
 
 def canonical_entry(entry) -> dict:
-    return {
+    payload = {
         "id": entry.id,
         "recorded_at": iso_seconds(entry.recorded_at),
         "consumed_date": entry.consumed_date.isoformat(),
@@ -19,10 +20,14 @@ def canonical_entry(entry) -> dict:
         "fat": num(entry.fat),
         "carbs": num(entry.carbs),
     }
+    photo_file_id = getattr(entry, "photo_file_id", None)
+    if photo_file_id:
+        payload["photo_file_id"] = photo_file_id
+    return payload
 
 
 def build_daily_backup(day: date, entries: list, settings, generated_at: datetime) -> dict:
-    ordered = sorted(entries, key=lambda entry: (entry.recorded_at, entry.id))
+    ordered = sorted(entries, key=entry_sort_key)
     summary = summarize(ordered, settings.daily_calorie_target, settings.maintenance_calories)
     return {
         "backup_version": "1.0",

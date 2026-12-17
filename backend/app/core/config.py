@@ -11,7 +11,10 @@ class Settings(BaseSettings):
     google_credentials_path: str = "./secrets/credentials.json"
     gdrive_inbox_folder_id: str = ""
     gdrive_backups_folder_id: str = ""
+    media_dir: str = ""
     sync_interval_hours: int = 8
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
 
 
 @lru_cache

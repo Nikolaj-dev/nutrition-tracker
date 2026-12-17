@@ -9,4 +9,6 @@ pydantic-settings>=2.6
 APScheduler>=3.10,<4
 google-api-python-client>=2.150
 google-auth>=2.36
+google-auth-oauthlib>=1.2
+google-genai>=1.47
 tzdata>=2024.2

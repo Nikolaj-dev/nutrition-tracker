@@ -3,7 +3,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.timeutil import as_zone
 from app.services.ids import ENTRY_ID_RE
+from app.services.photos import normalize_photo_ref
 
 
 class InboxEntry(BaseModel):
@@ -11,7 +13,7 @@ class InboxEntry(BaseModel):
 
     id: str
     recorded_at: datetime
-    consumed_date: date
+    consumed_date: date | None = None
     entry_type: Literal["food", "drink"]
     item_name: str = Field(max_length=300)
     amount_text: str = Field(default="", max_length=200)
@@ -20,6 +22,9 @@ class InboxEntry(BaseModel):
     protein: float = Field(ge=0, le=10000)
     fat: float = Field(ge=0, le=10000)
     carbs: float = Field(ge=0, le=10000)
+    photo_file_id: str | None = None
+    photo_url: str | None = None
+    photo: str | dict | None = None
 
     @field_validator("id")
     @classmethod
@@ -37,6 +42,9 @@ class InboxEntry(BaseModel):
     def name_required(self) -> "InboxEntry":
         if not self.item_name:
             raise ValueError("Название не может быть пустым")
+        self.photo_file_id = normalize_photo_ref(self.photo_file_id, self.photo_url, self.photo)
+        if self.consumed_date is None:
+            self.consumed_date = as_zone(self.recorded_at).date()
         return self
 
 
@@ -64,6 +72,12 @@ class EntryCreate(BaseModel):
         if not self.item_name:
             raise ValueError("Название не может быть пустым")
         return self
+
+
+class InboxPaste(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=2, max_length=200_000)
 
 
 class SettingsPatch(BaseModel):

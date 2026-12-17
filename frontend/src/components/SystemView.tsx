@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getSettings, getSyncStatus, patchSettings, restoreAll, syncNow } from "../api";
+import { useData } from "../dev/DevMode";
 import { formatStamp, syncTypeLabel } from "../format";
 import type { Settings, SyncStatus } from "../types";
 
@@ -17,11 +17,12 @@ export function SystemView() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const api = useData();
 
   async function load() {
     setError("");
     try {
-      const [settings, syncStatus] = await Promise.all([getSettings(), getSyncStatus()]);
+      const [settings, syncStatus] = await Promise.all([api.getSettings(), api.getSyncStatus()]);
       setForm(toForm(settings));
       setStatus(syncStatus);
     } catch (reason) {
@@ -31,7 +32,7 @@ export function SystemView() {
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [api]);
 
   async function save() {
     if (!form) return;
@@ -46,7 +47,7 @@ export function SystemView() {
       if (![current_weight_kg, daily_calorie_target, maintenance_calories, daily_water_target_ml].every(Number.isFinite)) {
         throw new Error("Введите числа в полях целей");
       }
-      const saved = await patchSettings({
+      const saved = await api.patchSettings({
         current_weight_kg,
         daily_calorie_target,
         maintenance_calories,
@@ -66,7 +67,7 @@ export function SystemView() {
     setError("");
     setMessage("");
     try {
-      const result = await syncNow();
+      const result = await api.syncNow();
       setMessage(result.details);
       await load();
     } catch (reason) {
@@ -82,7 +83,7 @@ export function SystemView() {
     setError("");
     setMessage("");
     try {
-      const result = await restoreAll();
+      const result = await api.restoreAll();
       setMessage(result.details);
       await load();
     } catch (reason) {

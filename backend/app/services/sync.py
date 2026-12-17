@@ -5,16 +5,19 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.core.config import get_settings
 from app.core.timeutil import now_tz
 from app.db.models import NutritionEntry, UserSettings
 from app.db.session import SessionLocal
 from app.schemas.nutrition import InboxEntry
+from app.services.gemini_parser import inbox_document
+from app.services.inbox_paste import parse_inbox_text
 from app.services.backup import backup_location, build_daily_backup, dump_backup
-from app.services.drive_client import DriveClient, DriveNotConfigured
-from app.services.repository import add_log, entries_for_date, ensure_settings, upsert_entry
+from app.services.media_images import ensure_product_image
+from app.services.drive_client import DriveClient, DriveNotConfigured, load_credentials, token_path_for
+from app.services.repository import add_log, entries_for_date, ensure_settings, missing_photo_ids, save_photo, upsert_entry
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,8 @@ class SyncResult:
     status: str
     items_processed: int
     details: str
+    drive_status: str = "success"
+    drive_details: str = ""
 
 
 def clip(text: str) -> str:
@@ -40,15 +45,16 @@ class DriveSyncService:
 
     def configured(self) -> bool:
         path = Path(self.settings.google_credentials_path)
-        return bool(self.settings.gdrive_inbox_folder_id and self.settings.gdrive_backups_folder_id and path.is_file())
+        return bool(
+            self.settings.gdrive_inbox_folder_id
+            and self.settings.gdrive_backups_folder_id
+            and (path.is_file() or token_path_for(path).is_file())
+        )
 
     def _client(self) -> DriveClient:
         if not self.settings.gdrive_inbox_folder_id or not self.settings.gdrive_backups_folder_id:
             raise DriveNotConfigured("В .env не заданы ID папок Google Диска")
-        path = Path(self.settings.google_credentials_path)
-        if not path.is_file():
-            raise DriveNotConfigured("Не найден файл ключа сервисного аккаунта")
-        return DriveClient(str(path))
+        return DriveClient(load_credentials(Path(self.settings.google_credentials_path)))
 
     async def _log(self, sync_type: str, status: str, items_processed: int, details: str) -> None:
         async with SessionLocal() as session:
@@ -66,6 +72,94 @@ class DriveSyncService:
             await self.sync_inbox("scheduled_inbox", push_today=False)
         except Exception:
             logger.exception("scheduled inbox sync failed")
+
+    async def import_text(self, text: str) -> SyncResult:
+        entries = parse_inbox_text(text)
+        async with self.lock:
+            async with SessionLocal() as session:
+                for entry in entries:
+                    await upsert_entry(session, entry, entry.model_dump(mode="json"))
+                await session.commit()
+            dates = sorted({entry.consumed_date for entry in entries if entry.consumed_date is not None})
+            drawn, draw_problems = await self._draw_missing_images()
+            photo_note = ""
+            photo_problems: list[str] = []
+            if any(entry.photo_file_id for entry in entries):
+                try:
+                    saved, photo_problems = await self._cache_missing_photos(self._client())
+                    if saved:
+                        photo_note = f" Новых фото: {saved}."
+                except Exception as exc:
+                    photo_problems.append(str(exc))
+            backup = await self._push_dates_unlocked(dates)
+            details = f"Записано: {len(entries)}."
+            if drawn:
+                details += f" Нарисовано картинок: {drawn}."
+            details += photo_note
+            problems = photo_problems + draw_problems
+            if problems:
+                details += " Ошибки: " + "; ".join(problems)
+            if backup.status == "error":
+                details = clip(f"{details} {backup.details}")
+                await self._log("manual_import", "error", len(entries), details)
+                return SyncResult("error", len(entries), details)
+            status = "error" if problems else "success"
+            details = clip(details)
+            await self._log("manual_import", status, len(entries), details)
+            return SyncResult(status, len(entries), details)
+
+    async def save_confirmed(self, entries: list[InboxEntry]) -> SyncResult:
+        if not entries:
+            raise ValueError("Нет записей для сохранения")
+        if len(entries) > 30:
+            raise ValueError("За один раз можно сохранить не больше 30 позиций")
+        ids = [entry.id for entry in entries]
+        if len(ids) != len(set(ids)):
+            raise ValueError("В списке повторяются id")
+        async with self.lock:
+            async with SessionLocal() as session:
+                for entry in entries:
+                    await upsert_entry(session, entry, inbox_document(entry))
+                await session.commit()
+            drawn, draw_problems = await self._draw_missing_images()
+            uploaded, drive_errors = await self._upload_inbox_files(entries)
+            dates = sorted({entry.consumed_date for entry in entries if entry.consumed_date is not None})
+            backup = await self._push_dates_unlocked(dates)
+            if backup.status == "error":
+                drive_errors.append(backup.details)
+            details = f"Записано: {len(entries)}."
+            if drawn:
+                details += f" Нарисовано картинок: {drawn}."
+            if draw_problems:
+                details += " Ошибки: " + "; ".join(draw_problems)
+            drive_status = "error" if drive_errors or uploaded != len(entries) else "success"
+            drive_details = f"На Диск выгружено файлов: {uploaded}."
+            if drive_errors:
+                drive_details += " Ошибки: " + "; ".join(drive_errors)
+            await self._log(
+                "quick_entry",
+                "error" if drive_status == "error" or draw_problems else "success",
+                len(entries),
+                clip(f"{details} {drive_details}"),
+            )
+            return SyncResult("success", len(entries), clip(details), drive_status, clip(drive_details))
+
+    async def _upload_inbox_files(self, entries: list[InboxEntry]) -> tuple[int, list[str]]:
+        try:
+            client = self._client()
+        except Exception as exc:
+            return 0, [str(exc)]
+        folder_id = self.settings.gdrive_inbox_folder_id
+        uploaded = 0
+        errors: list[str] = []
+        for entry in entries:
+            payload = json.dumps(inbox_document(entry), ensure_ascii=False, indent=2)
+            try:
+                await asyncio.to_thread(client.upsert_text, folder_id, f"{entry.id}.json", payload)
+                uploaded += 1
+            except Exception as exc:
+                errors.append(f"{entry.id}: {exc}")
+        return uploaded, errors
 
     async def push_dates(self, days: list[date]) -> SyncResult:
         unique = sorted(set(days))
@@ -112,9 +206,20 @@ class DriveSyncService:
         if push_today:
             affected.add(now_tz().date())
 
+        saved_photos, photo_problems = await self._cache_missing_photos(client)
+        if photo_problems:
+            errors.append("Фото: " + "; ".join(photo_problems))
+        drawn, draw_problems = await self._draw_missing_images()
+        if draw_problems:
+            errors.append("Картинки: " + "; ".join(draw_problems))
+
         backup = await self._push_dates_with_client(client, sorted(affected))
         inbox_status = "error" if errors else "success"
         details = f"Файлов обработано: {processed}."
+        if saved_photos:
+            details += f" Новых фото: {saved_photos}."
+        if drawn:
+            details += f" Нарисовано картинок: {drawn}."
         if errors:
             details += " Ошибки: " + "; ".join(errors)
         await self._log(sync_type, inbox_status, processed, details)
@@ -123,6 +228,37 @@ class DriveSyncService:
         if errors:
             return SyncResult("error", processed, clip(details))
         return SyncResult("success", processed, clip(details))
+
+    async def _cache_missing_photos(self, client: DriveClient) -> tuple[int, list[str]]:
+        async with SessionLocal() as session:
+            missing = await missing_photo_ids(session)
+        saved = 0
+        problems: list[str] = []
+        for file_id in missing:
+            try:
+                content, mime = await asyncio.to_thread(client.download_image, file_id)
+            except Exception as exc:
+                problems.append(f"{file_id}: {exc}")
+                continue
+            async with SessionLocal() as session:
+                if await save_photo(session, file_id, mime, content):
+                    saved += 1
+                await session.commit()
+        return saved, problems
+
+    async def _draw_missing_images(self) -> tuple[int, list[str]]:
+        async with SessionLocal() as session:
+            rows = await session.execute(select(NutritionEntry.item_name, NutritionEntry.photo_file_id))
+        names = sorted({name for name, photo_id in rows if name and not photo_id})
+        created = 0
+        problems: list[str] = []
+        for name in names:
+            try:
+                if await asyncio.to_thread(ensure_product_image, name):
+                    created += 1
+            except Exception as exc:
+                problems.append(f"{name}: {exc}")
+        return created, problems
 
     async def _push_dates_unlocked(self, days: list[date]) -> SyncResult:
         try:

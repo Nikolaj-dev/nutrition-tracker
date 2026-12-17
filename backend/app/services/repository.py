@@ -5,9 +5,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timeutil import as_zone, now_tz
-from app.db.models import NutritionEntry, SyncLog, UserSettings
+from app.db.models import FoodPhoto, NutritionEntry, SyncLog, UserSettings
 from app.schemas.nutrition import InboxEntry
-from app.services.ids import id_prefix_pattern
+from app.services.ids import entry_sort_key, id_prefix_pattern
 
 
 async def ensure_settings(session: AsyncSession) -> UserSettings:
@@ -39,7 +39,7 @@ async def entries_for_date(session: AsyncSession, day: date) -> list[NutritionEn
         .where(NutritionEntry.consumed_date == day)
         .order_by(NutritionEntry.recorded_at, NutritionEntry.id)
     )
-    return list(rows)
+    return sorted(rows, key=entry_sort_key)
 
 
 async def entries_between(session: AsyncSession, start: date, end: date) -> list[NutritionEntry]:
@@ -69,6 +69,7 @@ async def upsert_entry(session: AsyncSession, entry: InboxEntry, raw: dict) -> N
         "protein": entry.protein,
         "fat": entry.fat,
         "carbs": entry.carbs,
+        "photo_file_id": entry.photo_file_id,
         "raw_json": raw,
         "created_at": now_tz(),
     }
@@ -87,10 +88,37 @@ async def upsert_entry(session: AsyncSession, entry: InboxEntry, raw: dict) -> N
             "protein": excluded.protein,
             "fat": excluded.fat,
             "carbs": excluded.carbs,
+            "photo_file_id": func.coalesce(excluded.photo_file_id, NutritionEntry.photo_file_id),
             "raw_json": excluded.raw_json,
         },
     )
     await session.execute(statement)
+
+
+async def latest_photo_id(session: AsyncSession, item_name: str) -> str | None:
+    return await session.scalar(
+        select(NutritionEntry.photo_file_id)
+        .where(NutritionEntry.item_name == item_name, NutritionEntry.photo_file_id.is_not(None))
+        .order_by(NutritionEntry.recorded_at.desc(), NutritionEntry.id.desc())
+        .limit(1)
+    )
+
+
+async def missing_photo_ids(session: AsyncSession) -> list[str]:
+    stored = select(FoodPhoto.file_id)
+    rows = await session.scalars(
+        select(NutritionEntry.photo_file_id)
+        .where(NutritionEntry.photo_file_id.is_not(None), NutritionEntry.photo_file_id.not_in(stored))
+        .distinct()
+    )
+    return [row for row in rows if row]
+
+
+async def save_photo(session: AsyncSession, file_id: str, mime_type: str, content: bytes) -> bool:
+    if await session.get(FoodPhoto, file_id) is not None:
+        return False
+    session.add(FoodPhoto(file_id=file_id, mime_type=mime_type, content=content, created_at=now_tz()))
+    return True
 
 
 async def add_log(session: AsyncSession, sync_type: str, status: str, items_processed: int, details: str) -> None:

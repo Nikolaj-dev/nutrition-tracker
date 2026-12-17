@@ -1,4 +1,6 @@
 .env
+Media/*
+!Media/.gitkeep
 secrets/*
 !secrets/.gitkeep
 __pycache__/

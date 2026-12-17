@@ -1,6 +1,6 @@
 export type Zone = "deficit" | "warning" | "over";
 export type EntryType = "food" | "drink";
-export type Tab = "today" | "dynamics" | "system";
+export type Tab = "today" | "dynamics" | "products" | "system";
 
 export type Entry = {
   id: string;
@@ -14,6 +14,8 @@ export type Entry = {
   protein: number;
   fat: number;
   carbs: number;
+  photo_file_id?: string | null;
+  image_url?: string | null;
 };
 
 export type Settings = {
@@ -81,6 +83,48 @@ export type SyncAction = {
   status: string;
   items_processed: number;
   details: string;
+};
+
+export type QuickEntry = {
+  id: string;
+  recorded_at: string;
+  entry_type: EntryType;
+  item_name: string;
+  amount_text: string;
+  grams_est: number;
+  calories: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+  photo: string;
+};
+
+export type BulkResult = SyncAction & {
+  drive_status: string;
+  drive_details: string;
+};
+
+export type ProductPortion = {
+  amount_text: string;
+  grams_est: number;
+  calories: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+};
+
+export type Product = {
+  item_name: string;
+  entry_type: EntryType;
+  times_eaten: number;
+  photo_file_id: string | null;
+  image_url?: string | null;
+  per_100: { calories: number; protein: number; fat: number; carbs: number } | null;
+  latest: ProductPortion;
+};
+
+export type ProductCatalog = {
+  products: Product[];
 };
 
 export type EntryDraft = {
