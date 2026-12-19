@@ -45,7 +45,7 @@ export function BarChart({ bars, activeKey, limit, lineColor, height, formatValu
                 aria-label={`${dayMonth(bar.key)}: ${formatValue(bar.value)}`}
                 onClick={() => onSelect(bar.key)}
               >
-                <div className="bc-bar" style={{ height: pct(bar.value), background: bar.color }}>
+                <div className="bc-bar" style={{ height: pct(bar.value), backgroundColor: bar.color, color: bar.color }}>
                   {showValue && <span className="bc-val">{formatValue(bar.value)}</span>}
                 </div>
               </button>

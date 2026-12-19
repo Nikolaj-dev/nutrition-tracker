@@ -104,6 +104,8 @@ export type Preset = {
 
 export type PresetDraft = Omit<Preset, "id">;
 
+export type JournalFood = PresetDraft & { key: string; uses: number; last_date: string };
+
 export type EntryDraft = Omit<Entry, "id" | "recorded_at" | "consumed_date"> & { recorded_at: string; consumed_date: string };
 
 export type SyncLog = {

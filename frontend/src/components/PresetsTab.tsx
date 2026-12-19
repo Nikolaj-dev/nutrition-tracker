@@ -1,38 +1,27 @@
 import { useEffect, useState } from "react";
 import type { Shared } from "../App";
 import { api, messageOf } from "../api";
-import { iconFor, ru } from "../format";
-import type { Preset, PresetDraft } from "../types";
+import { entryFromFood, toPreset } from "../foods";
+import { dayMonth, iconFor, ru } from "../format";
+import type { JournalFood, Preset, PresetDraft } from "../types";
 import { Icon } from "./Icons";
 import { NutritionForm, type Nutrition } from "./NutritionForm";
 import { Sheet } from "./Sheet";
 
-type SheetState = { kind: "new" } | { kind: "edit"; preset: Preset } | null;
-
-function toPresetDraft(value: Nutrition): PresetDraft {
-  return {
-    name: value.name,
-    entry_type: value.entry_type,
-    amount_text: value.amount_text,
-    grams_est: value.grams_est,
-    calories: value.calories,
-    calories_dev: value.calories_dev,
-    protein: value.protein,
-    fat: value.fat,
-    carbs: value.carbs,
-    fiber: value.fiber,
-  };
-}
+type SheetState = { kind: "new" } | { kind: "edit"; preset: Preset } | { kind: "pin"; food: JournalFood } | null;
 
 export function PresetsTab({ date, toast, deferDelete }: Shared) {
   const [presets, setPresets] = useState<Preset[] | null>(null);
+  const [foods, setFoods] = useState<JournalFood[] | null>(null);
   const [hiddenId, setHiddenId] = useState<number | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [error, setError] = useState("");
 
   async function load() {
     try {
-      setPresets((await api.presets()).presets);
+      const [saved, journal] = await Promise.all([api.presets(), api.journalFoods()]);
+      setPresets(saved.presets);
+      setFoods(journal.items);
     } catch (reason) {
       setError(messageOf(reason, "Не удалось загрузить пресеты"));
     }
@@ -43,14 +32,14 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
   }, []);
 
   async function create(value: Nutrition) {
-    await api.createPreset(toPresetDraft(value));
+    await api.createPreset(toPreset(value));
     setSheet(null);
     toast("Пресет сохранён");
     await load();
   }
 
   async function update(preset: Preset, value: Nutrition) {
-    await api.updatePreset(preset.id, toPresetDraft(value));
+    await api.updatePreset(preset.id, toPreset(value));
     setSheet(null);
     toast("Пресет обновлён");
     await load();
@@ -60,6 +49,16 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
     try {
       await api.applyPreset(preset.id, date);
       toast(`«${preset.name}» добавлено в журнал`);
+    } catch (reason) {
+      toast(messageOf(reason, "Не удалось добавить"));
+    }
+  }
+
+  async function addFood(food: JournalFood) {
+    try {
+      await api.createEntry(entryFromFood(food, date));
+      toast(`«${food.name}» добавлено в журнал`);
+      await load();
     } catch (reason) {
       toast(messageOf(reason, "Не удалось добавить"));
     }
@@ -88,25 +87,41 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
       <button type="button" className="btn-primary wide" onClick={() => setSheet({ kind: "new" })}>
         <Icon name="plus" size={16} /> Новый пресет
       </button>
+
+      <div className="group-title">Мои пресеты</div>
       <div className="card-list">
         {presets !== null && shown.length === 0 && (
           <div className="item-card">
-            <div className="item-meta">Пресетов пока нет — сохраните частое блюдо, чтобы добавлять его одним нажатием.</div>
+            <div className="item-meta">Сохранённых пресетов нет — закрепите продукт из журнала ниже или создайте новый.</div>
           </div>
         )}
         {shown.map((preset) => (
-          <div key={preset.id} className="preset-card">
-            <button type="button" className="preset-body" onClick={() => setSheet({ kind: "edit", preset })}>
-              <div className="item-name">{iconFor(preset.name, preset.entry_type)} {preset.name}</div>
-              <div className="item-meta">
-                {ru(preset.calories)} HP • Б {ru(preset.protein, 1)} · Ж {ru(preset.fat, 1)} · У {ru(preset.carbs, 1)} · Кл {ru(preset.fiber, 1)}
-                {preset.entry_type === "drink" && preset.grams_est > 0 ? ` • 💧 ${ru(preset.grams_est)} мл` : ""}
-              </div>
-            </button>
-            <button type="button" className="plus-btn" aria-label={`Добавить «${preset.name}» в журнал`} onClick={() => void apply(preset)}>
-              <Icon name="plus" size={18} />
-            </button>
+          <FoodCard
+            key={preset.id}
+            food={preset}
+            onOpen={() => setSheet({ kind: "edit", preset })}
+            onAdd={() => void apply(preset)}
+          />
+        ))}
+      </div>
+
+      <div className="group-title">
+        Из журнала <span>автоматически, за 90 дней</span>
+      </div>
+      <div className="card-list">
+        {foods !== null && foods.length === 0 && (
+          <div className="item-card">
+            <div className="item-meta">Здесь появятся продукты, которые вы добавляли в журнал.</div>
           </div>
+        )}
+        {(foods ?? []).map((food) => (
+          <FoodCard
+            key={food.key}
+            food={food}
+            note={`${food.uses > 1 ? `×${food.uses} · ` : ""}последний раз ${dayMonth(food.last_date)}`}
+            onOpen={() => setSheet({ kind: "pin", food })}
+            onAdd={() => void addFood(food)}
+          />
         ))}
       </div>
 
@@ -127,6 +142,31 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
           />
         </Sheet>
       )}
+      {sheet?.kind === "pin" && (
+        <Sheet title="Закрепить как пресет" onClose={() => setSheet(null)}>
+          <NutritionForm initial={sheet.food} withTime={false} submitLabel="Сохранить в мои пресеты" onSubmit={create} />
+        </Sheet>
+      )}
     </section>
+  );
+}
+
+type FoodCardProps = { food: PresetDraft; note?: string; onOpen: () => void; onAdd: () => void };
+
+function FoodCard({ food, note, onOpen, onAdd }: FoodCardProps) {
+  return (
+    <div className="preset-card">
+      <button type="button" className="preset-body" onClick={onOpen}>
+        <div className="item-name">{iconFor(food.name, food.entry_type)} {food.name}</div>
+        <div className="item-meta">
+          {food.amount_text ? `${food.amount_text} • ` : ""}
+          {ru(food.calories)} HP • Б {ru(food.protein, 1)} · Ж {ru(food.fat, 1)} · У {ru(food.carbs, 1)} · Кл {ru(food.fiber, 1)}
+        </div>
+        {note && <div className="item-meta subtle">{note}</div>}
+      </button>
+      <button type="button" className="plus-btn" aria-label={`Добавить «${food.name}» в журнал`} onClick={onAdd}>
+        <Icon name="plus" size={18} />
+      </button>
+    </div>
   );
 }

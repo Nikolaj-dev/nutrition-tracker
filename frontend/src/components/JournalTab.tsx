@@ -3,7 +3,8 @@ import type { Shared } from "../App";
 import { api, messageOf } from "../api";
 import { dayMonth, formatTime, iconFor, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
 import { achievementsDone, balanceColor, heroLevel, heroRank } from "../game";
-import type { Dashboard, Entry, EntryDraft, Preset } from "../types";
+import { entryFromFood } from "../foods";
+import type { Dashboard, Entry, EntryDraft, JournalFood, Preset, PresetDraft } from "../types";
 import { Icon } from "./Icons";
 import { NutritionForm, type Nutrition } from "./NutritionForm";
 import { Sheet } from "./Sheet";
@@ -124,6 +125,17 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
       await load(date);
     } catch (reason) {
       toast(messageOf(reason, "Не удалось применить пресет"));
+    }
+  }
+
+  async function addFood(food: JournalFood) {
+    try {
+      await api.createEntry(entryFromFood(food, date));
+      setSheet(null);
+      toast(`«${food.name}» добавлено`);
+      await load(date);
+    } catch (reason) {
+      toast(messageOf(reason, "Не удалось добавить"));
     }
   }
 
@@ -365,7 +377,12 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
       </div>
 
       {sheet?.kind === "preset" && (
-        <PresetPicker onClose={() => setSheet(null)} onPick={(preset) => void applyPreset(preset)} onManage={() => goTo("presets")} />
+        <PresetPicker
+          onClose={() => setSheet(null)}
+          onPick={(preset) => void applyPreset(preset)}
+          onPickFood={(food) => void addFood(food)}
+          onManage={() => goTo("presets")}
+        />
       )}
       {sheet?.kind === "manual" && (
         <Sheet title={`Новая запись · ${dayMonth(date)}`} onClose={() => setSheet(null)}>
@@ -388,47 +405,65 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   );
 }
 
-function PresetPicker({ onClose, onPick, onManage }: { onClose: () => void; onPick: (preset: Preset) => void; onManage: () => void }) {
+type PickerProps = { onClose: () => void; onPick: (preset: Preset) => void; onPickFood: (food: JournalFood) => void; onManage: () => void };
+
+function PresetPicker({ onClose, onPick, onPickFood, onManage }: PickerProps) {
   const [presets, setPresets] = useState<Preset[] | null>(null);
+  const [foods, setFoods] = useState<JournalFood[]>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.presets().then((result) => setPresets(result.presets), (reason) => setError(messageOf(reason, "Не удалось загрузить пресеты")));
+    Promise.all([api.presets(), api.journalFoods()]).then(
+      ([saved, journal]) => {
+        setPresets(saved.presets);
+        setFoods(journal.items);
+      },
+      (reason) => setError(messageOf(reason, "Не удалось загрузить пресеты")),
+    );
   }, []);
 
   const needle = query.trim().toLowerCase();
-  const shown = (presets ?? []).filter((preset) => preset.name.toLowerCase().includes(needle));
+  const matches = (name: string) => name.toLowerCase().includes(needle);
+  const shownPresets = (presets ?? []).filter((preset) => matches(preset.name));
+  const shownFoods = foods.filter((food) => matches(food.name));
+  const nothing = presets !== null && presets.length === 0 && foods.length === 0;
+
+  const row = (key: string, food: PresetDraft, onClick: () => void, note?: string) => (
+    <button key={key} type="button" className="item-card tappable" onClick={onClick}>
+      <div>
+        <div className="item-name">{iconFor(food.name, food.entry_type)} {food.name}</div>
+        <div className="item-meta">
+          {food.amount_text ? `${food.amount_text} • ` : ""}
+          {ru(food.calories)} HP • Б {ru(food.protein, 1)} · Ж {ru(food.fat, 1)} · У {ru(food.carbs, 1)} · Кл {ru(food.fiber, 1)}
+        </div>
+        {note && <div className="item-meta subtle">{note}</div>}
+      </div>
+      <span className="item-chevron"><Icon name="plus" size={16} /></span>
+    </button>
+  );
 
   return (
     <Sheet title="Добавить из пресетов" onClose={onClose}>
       <label className="search-field">
         <Icon name="search" size={16} />
-        <input className="form-input" placeholder="Поиск пресета" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input className="form-input" placeholder="Поиск по пресетам и журналу" value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
       {error && <div className="detail-box error">{error}</div>}
       {presets === null && !error && <div className="item-meta">Загрузка…</div>}
-      {presets?.length === 0 && (
+      {nothing && (
         <div className="empty-inline">
-          <div className="item-meta">Пресетов пока нет.</div>
+          <div className="item-meta">Пресетов пока нет — они появятся из журнала автоматически.</div>
           <button type="button" className="btn-outline" onClick={onManage}>Создать пресет</button>
         </div>
       )}
+      {shownPresets.length > 0 && <div className="group-title">Мои пресеты</div>}
+      <div className="card-list">{shownPresets.map((preset) => row(`p${preset.id}`, preset, () => onPick(preset)))}</div>
+      {shownFoods.length > 0 && <div className="group-title">Из журнала</div>}
       <div className="card-list">
-        {shown.map((preset) => (
-          <button key={preset.id} type="button" className="item-card tappable" onClick={() => onPick(preset)}>
-            <div>
-              <div className="item-name">{iconFor(preset.name, preset.entry_type)} {preset.name}</div>
-              <div className="item-meta">
-                {preset.amount_text ? `${preset.amount_text} • ` : ""}
-                {ru(preset.calories)} HP • Б {ru(preset.protein, 1)} · Ж {ru(preset.fat, 1)} · У {ru(preset.carbs, 1)} · Кл {ru(preset.fiber, 1)}
-              </div>
-            </div>
-            <span className="item-chevron"><Icon name="plus" size={16} /></span>
-          </button>
-        ))}
-        {presets && presets.length > 0 && shown.length === 0 && <div className="item-meta">Ничего не найдено</div>}
+        {shownFoods.map((food) => row(food.key, food, () => onPickFood(food), food.uses > 1 ? `×${food.uses} · последний раз ${dayMonth(food.last_date)}` : undefined))}
       </div>
+      {presets !== null && !nothing && shownPresets.length === 0 && shownFoods.length === 0 && <div className="item-meta">Ничего не найдено</div>}
     </Sheet>
   );
 }

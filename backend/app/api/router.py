@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timeutil import ZONE, as_zone, iso_seconds, now_tz, num, today_in_zone
@@ -12,6 +13,7 @@ from app.schemas.nutrition import EntryCreate, EntryIn, PresetApply, PresetCreat
 from app.services.backup import canonical_entry, preset_document
 from app.services.calculator import build_history, in_norm, streak_until, summarize, zone_for
 from app.services.dev_seed import SEED_DAYS, reseed
+from app.services.frequent import frequent_foods
 from app.services.ids import allocate_entry_id
 from app.services.repository import (
     all_presets,
@@ -298,6 +300,19 @@ async def delete_weight(day: date, request: Request, session: AsyncSession = Dep
 @router.get("/presets")
 async def list_presets(session: AsyncSession = Depends(get_session)):
     return {"presets": [preset_payload(row) for row in await all_presets(session)]}
+
+
+@router.get("/presets/from-journal")
+async def journal_presets(
+    days: Annotated[int, Query(ge=1, le=365)] = 90,
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    session: AsyncSession = Depends(get_session),
+):
+    since = today_in_zone() - timedelta(days=days - 1)
+    entries = await session.scalars(
+        select(NutritionEntry).where(NutritionEntry.consumed_date >= since).order_by(NutritionEntry.recorded_at.desc())
+    )
+    return {"items": frequent_foods(entries, await all_presets(session), limit)}
 
 
 @router.post("/presets", status_code=201)

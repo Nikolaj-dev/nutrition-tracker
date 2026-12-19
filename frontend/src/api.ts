@@ -1,4 +1,19 @@
-import type { AuthState, Dashboard, Entry, EntryDraft, History, ImportResult, Month, Preset, PresetDraft, Settings, SyncAction, SyncStatus, Weight } from "./types";
+import type {
+  AuthState,
+  Dashboard,
+  Entry,
+  EntryDraft,
+  History,
+  ImportResult,
+  JournalFood,
+  Month,
+  Preset,
+  PresetDraft,
+  Settings,
+  SyncAction,
+  SyncStatus,
+  Weight,
+} from "./types";
 
 type ErrorBody = { detail?: unknown };
 
@@ -69,6 +84,7 @@ export const api = {
   putWeight: (date: string, weight_kg: number) => request<Weight>(`/api/weights/${date}`, json("PUT", { weight_kg })),
   deleteWeight: (date: string) => request<void>(`/api/weights/${date}`, { method: "DELETE" }),
   presets: () => request<{ presets: Preset[] }>("/api/presets"),
+  journalFoods: () => request<{ items: JournalFood[] }>("/api/presets/from-journal"),
   createPreset: (body: PresetDraft) => request<Preset>("/api/presets", json("POST", body)),
   updatePreset: (id: number, body: PresetDraft) => request<Preset>(`/api/presets/${id}`, json("PUT", body)),
   deletePreset: (id: number) => request<void>(`/api/presets/${id}`, { method: "DELETE" }),
