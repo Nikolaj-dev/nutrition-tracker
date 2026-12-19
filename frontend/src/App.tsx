@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AUTH_REQUIRED, api } from "./api";
+import { AUTH_REQUIRED, api, isDevMode } from "./api";
 import { todayKey } from "./format";
 import type { Tab } from "./types";
 import { AnalyticsTab } from "./components/AnalyticsTab";
@@ -83,15 +83,18 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
   return (
     <>
       <div className={`toast${toastShown ? " show" : ""}`}>{toastText}</div>
-      <main className="app">
-        {tab === "journal" && <JournalTab {...shared} />}
-        {tab === "import" && <ImportTab {...shared} />}
-        {tab === "analytics" && (
-          <AnalyticsTab {...shared} range={prefs.chartRange} setRange={(chartRange) => setPrefs({ ...prefs, chartRange })} />
-        )}
-        {tab === "weight" && <WeightTab {...shared} mode={prefs.weightMode} setMode={(weightMode) => setPrefs({ ...prefs, weightMode })} />}
-        {tab === "presets" && <PresetsTab {...shared} />}
-      </main>
+      <div className="app-shell">
+        {isDevMode() && <div className="dev-banner">DEV-режим · тестовые данные</div>}
+        <main className="app">
+          {tab === "journal" && <JournalTab {...shared} />}
+          {tab === "import" && <ImportTab {...shared} />}
+          {tab === "analytics" && (
+            <AnalyticsTab {...shared} range={prefs.chartRange} setRange={(chartRange) => setPrefs({ ...prefs, chartRange })} />
+          )}
+          {tab === "weight" && <WeightTab {...shared} mode={prefs.weightMode} setMode={(weightMode) => setPrefs({ ...prefs, weightMode })} />}
+          {tab === "presets" && <PresetsTab {...shared} />}
+        </main>
+      </div>
       <BottomNav tab={tab} onChange={setTab} />
     </>
   );

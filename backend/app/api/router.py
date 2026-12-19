@@ -7,10 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timeutil import ZONE, as_zone, iso_seconds, now_tz, num, today_in_zone
 from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WeightLog
-from app.db.session import get_session
+from app.db.session import dev_mode, get_session
 from app.schemas.nutrition import EntryCreate, EntryIn, PresetApply, PresetCreate, SettingsPatch, WaterDelta, WeightIn
 from app.services.backup import canonical_entry, preset_document
 from app.services.calculator import build_history, in_norm, streak_until, summarize, zone_for
+from app.services.dev_seed import SEED_DAYS, reseed
 from app.services.ids import allocate_entry_id
 from app.services.repository import (
     all_presets,
@@ -312,6 +313,14 @@ async def apply_preset(preset_id: int, body: PresetApply, request: Request, sess
     raw = await create_entry_row(session, EntryCreate(consumed_date=body.date, **fields))
     await mirror_of(request).push_dates([body.date])
     return raw
+
+
+@router.post("/dev/reset")
+async def dev_reset():
+    if not dev_mode.get():
+        raise HTTPException(status_code=400, detail="Пересоздать можно только тестовые данные в dev-режиме")
+    count = await reseed()
+    return {"status": "success", "items_processed": count, "details": f"Тестовые данные пересозданы: {count} записей за {SEED_DAYS} дней."}
 
 
 @router.post("/sync/now")

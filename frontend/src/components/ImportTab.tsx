@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { Shared } from "../App";
-import { api, messageOf } from "../api";
+import { api, isDevMode, messageOf, setDevMode } from "../api";
 import { formatStamp, ru, syncTypeLabel } from "../format";
 import type { Settings, SyncStatus } from "../types";
 
@@ -43,6 +43,7 @@ export function ImportTab({ date, setDate, toast, logout }: Shared) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const devMode = isDevMode();
 
   async function loadSystem() {
     try {
@@ -132,6 +133,24 @@ export function ImportTab({ date, setDate, toast, logout }: Shared) {
       await loadSystem();
     } catch (reason) {
       setReport({ ok: false, text: messageOf(reason, "Бэкап не выполнен") });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function toggleDevMode() {
+    setDevMode(!devMode);
+    window.location.reload();
+  }
+
+  async function resetDevData() {
+    setBusy("dev");
+    try {
+      const result = await api.devReset();
+      toast(result.details);
+      await loadSystem();
+    } catch (reason) {
+      setReport({ ok: false, text: messageOf(reason, "Не удалось пересоздать тестовые данные") });
     } finally {
       setBusy("");
     }
@@ -251,10 +270,10 @@ export function ImportTab({ date, setDate, toast, logout }: Shared) {
           <span>{status?.last_import_at ? formatStamp(status.last_import_at) : "ещё не было"}</span>
         </div>
         <div className="btn-col">
-          <button type="button" className="btn-sm wide" disabled={busy !== ""} onClick={() => void runBackup()}>
+          <button type="button" className="btn-sm wide" disabled={busy !== "" || devMode} onClick={() => void runBackup()}>
             {busy === "backup" ? "Выгружаю…" : "Выгрузить бэкап сейчас"}
           </button>
-          <button type="button" className="btn-sm wide danger" disabled={busy !== ""} onClick={() => setConfirmRestore(true)}>
+          <button type="button" className="btn-sm wide danger" disabled={busy !== "" || devMode} onClick={() => setConfirmRestore(true)}>
             {busy === "restore" ? "Восстанавливаю…" : "Восстановить всю историю из резерва"}
           </button>
         </div>
@@ -271,6 +290,29 @@ export function ImportTab({ date, setDate, toast, logout }: Shared) {
           ))}
           {status && status.recent_logs.length === 0 && <div className="item-meta">Операций пока не было.</div>}
         </div>
+      </div>
+
+      <div className="section-head spaced">
+        <h2 className="section-title">Режим разработчика</h2>
+      </div>
+      <div className="cal-box">
+        <div className="dev-row">
+          <span className="item-meta" style={{ marginTop: 0 }}>
+            {devMode
+              ? "Включён: показываются тестовые данные за месяц. Настоящие записи и резервная база не затрагиваются."
+              : "Покажет тестовые данные за месяц вместо настоящих. Настоящие записи останутся нетронутыми."}
+          </span>
+          <button type="button" className={`seg-btn${devMode ? " active" : ""}`} style={{ flex: "none" }} onClick={toggleDevMode}>
+            {devMode ? "Выключить" : "Включить"}
+          </button>
+        </div>
+        {devMode && (
+          <div className="btn-col">
+            <button type="button" className="btn-sm wide" disabled={busy !== ""} onClick={() => void resetDevData()}>
+              {busy === "dev" ? "Пересоздаю…" : "Пересоздать тестовые данные"}
+            </button>
+          </div>
+        )}
       </div>
 
       {logout && (

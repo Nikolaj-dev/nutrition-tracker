@@ -4,6 +4,17 @@ type ErrorBody = { detail?: unknown };
 
 export const AUTH_REQUIRED = "auth-required";
 
+const DEV_KEY = "chronicles-dev";
+
+export function isDevMode(): boolean {
+  return localStorage.getItem(DEV_KEY) === "1";
+}
+
+export function setDevMode(enabled: boolean): void {
+  if (enabled) localStorage.setItem(DEV_KEY, "1");
+  else localStorage.removeItem(DEV_KEY);
+}
+
 function errorMessage(body: ErrorBody | null, status: number): string {
   const detail = body?.detail;
   if (typeof detail === "string") return detail;
@@ -21,6 +32,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: {
       Accept: "application/json",
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...(isDevMode() ? { "X-Dev-Mode": "1" } : {}),
       ...init?.headers,
     },
   });
@@ -61,6 +73,7 @@ export const api = {
   backupNow: () => request<SyncAction>("/api/sync/now", { method: "POST" }),
   restoreAll: () => request<SyncAction>("/api/sync/restore-all", { method: "POST" }),
   syncStatus: () => request<SyncStatus>("/api/sync/status"),
+  devReset: () => request<SyncAction>("/api/dev/reset", { method: "POST" }),
 };
 
 export function messageOf(reason: unknown, fallback: string): string {

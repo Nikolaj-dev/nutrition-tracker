@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core.timeutil import month_cluster, now_tz, week_cluster
 from app.db.backup import BackupDocument, BackupSessionLocal, DailyMirror
 from app.db.models import NutritionEntry, Preset, UserSettings, WaterLog, WeightLog
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, dev_mode
 from app.schemas.nutrition import EntryIn, PresetCreate
 from app.services.backup import TARGET_KEYS, build_daily_backup, preset_document, settings_document
 from app.services.json_import import assign_missing_ids, parse_entries
@@ -38,6 +38,9 @@ class MirrorResult:
     dates: list[date] = field(default_factory=list)
     backup_status: str = "success"
     backup_details: str = ""
+
+
+DEV_BACKUP_SKIPPED = "Dev-режим: резервная база не используется."
 
 
 def clip(text: str) -> str:
@@ -76,6 +79,8 @@ class MirrorService:
         return result
 
     async def push_all(self, sync_type: str = "manual_backup") -> MirrorResult:
+        if dev_mode.get():
+            return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         async with self.lock:
             try:
                 async with SessionLocal() as session:
@@ -96,18 +101,24 @@ class MirrorService:
             logger.exception("scheduled backup failed")
 
     async def restore_all(self) -> MirrorResult:
+        if dev_mode.get():
+            return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         async with self.lock:
             result = await self._restore_unlocked()
         await self._log("disaster_restore", result.status, result.items_processed, result.details)
         return result
 
     async def mirror_stats(self) -> tuple[int, datetime | None]:
+        if dev_mode.get():
+            return 0, None
         async with BackupSessionLocal() as backup:
             count = await backup.scalar(select(func.count()).select_from(DailyMirror))
             latest = await backup.scalar(select(func.max(DailyMirror.generated_at)))
         return int(count or 0), latest
 
     async def _push_unlocked(self, days: list[date]) -> MirrorResult:
+        if dev_mode.get():
+            return MirrorResult("success", 0, DEV_BACKUP_SKIPPED, days, "success", DEV_BACKUP_SKIPPED)
         try:
             async with SessionLocal() as session:
                 settings = await ensure_settings(session)

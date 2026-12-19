@@ -13,12 +13,15 @@ from app.api.router import router
 from app.core.config import get_settings
 from app.core.timeutil import ZONE, cron_hours
 from app.db.backup import backup_engine, init_backup_schema
-from app.db.session import SessionLocal, engine
+from app.db.session import SessionLocal, dev_engine, dev_mode, engine
+from app.services.dev_seed import ensure_dev_data
 from app.services.mirror import MirrorService
 from app.services.repository import count_entries, ensure_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
+
+DEV_HEADER = "x-dev-mode"
 
 mirror_service = MirrorService()
 
@@ -62,6 +65,7 @@ async def lifespan(app: FastAPI):
     finally:
         scheduler.shutdown(wait=False)
         await engine.dispose()
+        await dev_engine.dispose()
         await backup_engine.dispose()
 
 
@@ -73,7 +77,14 @@ async def require_login(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
     if request.method != "OPTIONS" and path.startswith("/api") and path not in PUBLIC_PATHS and not is_authenticated(request):
         return JSONResponse({"detail": "Требуется вход"}, status_code=401)
-    return await call_next(request)
+    if request.headers.get(DEV_HEADER) != "1" or path in PUBLIC_PATHS:
+        return await call_next(request)
+    token = dev_mode.set(True)
+    try:
+        await ensure_dev_data()
+        return await call_next(request)
+    finally:
+        dev_mode.reset(token)
 
 
 app.add_middleware(
