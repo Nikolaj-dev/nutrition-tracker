@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { AUTH_REQUIRED, api } from "./api";
 import { todayKey } from "./format";
 import type { Tab } from "./types";
 import { AnalyticsTab } from "./components/AnalyticsTab";
 import { BottomNav } from "./components/BottomNav";
 import { ImportTab } from "./components/ImportTab";
 import { JournalTab } from "./components/JournalTab";
+import { LoginScreen } from "./components/LoginScreen";
 import { PresetsTab } from "./components/PresetsTab";
 import { WeightTab } from "./components/WeightTab";
 
@@ -28,9 +30,35 @@ export type Shared = {
   setCalMonth: (month: string) => void;
   goTo: (tab: Tab) => void;
   toast: (message: string) => void;
+  logout: (() => void) | null;
 };
 
+type Access = "checking" | "open" | "signed-in" | "signed-out";
+
 export function App() {
+  const [access, setAccess] = useState<Access>("checking");
+
+  useEffect(() => {
+    api
+      .me()
+      .then((state) => setAccess(!state.enabled ? "open" : state.authenticated ? "signed-in" : "signed-out"))
+      .catch(() => setAccess("signed-in"));
+    const onAuthRequired = () => setAccess("signed-out");
+    window.addEventListener(AUTH_REQUIRED, onAuthRequired);
+    return () => window.removeEventListener(AUTH_REQUIRED, onAuthRequired);
+  }, []);
+
+  async function logout() {
+    await api.logout().catch(() => undefined);
+    setAccess("signed-out");
+  }
+
+  if (access === "checking") return null;
+  if (access === "signed-out") return <LoginScreen onSuccess={() => setAccess("signed-in")} />;
+  return <Tracker logout={access === "signed-in" ? () => void logout() : null} />;
+}
+
+function Tracker({ logout }: { logout: (() => void) | null }) {
   const [tab, setTab] = useState<Tab>("journal");
   const [date, setDate] = useState(todayKey);
   const [calMonth, setCalMonth] = useState(() => todayKey().slice(0, 7));
@@ -50,7 +78,7 @@ export function App() {
     toastTimer.current = window.setTimeout(() => setToastShown(false), 2200);
   }
 
-  const shared: Shared = { date, setDate, calMonth, setCalMonth, goTo: setTab, toast };
+  const shared: Shared = { date, setDate, calMonth, setCalMonth, goTo: setTab, toast, logout };
 
   return (
     <>

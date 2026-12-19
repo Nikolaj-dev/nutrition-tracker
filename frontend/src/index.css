@@ -298,6 +298,12 @@ button:disabled { opacity: 0.55; cursor: default; }
 .modal-card { width: 100%; max-width: 400px; background: var(--bg-surface); border: 1px solid var(--border-bronze); border-radius: 14px; padding: 14px; }
 .modal-text { font-size: 12px; color: var(--text-muted); margin: 8px 0 12px; line-height: 1.5; }
 .modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.login-screen { width: 100%; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.login-card { display: flex; flex-direction: column; gap: 10px; padding: 20px 16px; }
+.login-card .form-input { flex: none; padding: 10px 12px; font-size: 14px; }
+.login-card .detail-box { margin-bottom: 0; }
+.login-title { font-size: 18px; text-align: center; }
+.login-card .modal-text { margin: 0 0 4px; text-align: center; }
 
 /* Bottom Nav */
 .bottom-nav {

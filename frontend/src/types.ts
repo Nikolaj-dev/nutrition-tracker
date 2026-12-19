@@ -1,6 +1,8 @@
 export type EntryType = "food" | "drink";
 export type Tab = "journal" | "import" | "analytics" | "weight" | "presets";
 
+export type AuthState = { enabled: boolean; authenticated: boolean };
+
 export type Entry = {
   id: string;
   recorded_at: string;

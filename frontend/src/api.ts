@@ -1,6 +1,8 @@
-import type { Dashboard, Entry, History, ImportResult, Month, Preset, PresetDraft, Settings, SyncAction, SyncStatus, Weight } from "./types";
+import type { AuthState, Dashboard, Entry, History, ImportResult, Month, Preset, PresetDraft, Settings, SyncAction, SyncStatus, Weight } from "./types";
 
 type ErrorBody = { detail?: unknown };
+
+export const AUTH_REQUIRED = "auth-required";
 
 function errorMessage(body: ErrorBody | null, status: number): string {
   const detail = body?.detail;
@@ -22,6 +24,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
+  if (response.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event(AUTH_REQUIRED));
   if (response.status === 204) return undefined as T;
   const text = await response.text();
   let body: (T & ErrorBody) | null = null;
@@ -37,6 +40,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 export const api = {
+  me: () => request<AuthState>("/api/auth/me"),
+  login: (username: string, password: string) => request<AuthState>("/api/auth/login", json("POST", { username, password })),
+  logout: () => request<AuthState>("/api/auth/logout", { method: "POST" }),
   dashboard: (date: string) => request<Dashboard>(`/api/dashboard/today?date=${date}`),
   history: (days: 7 | 30) => request<History>(`/api/analytics/history?days=${days}`),
   month: (month: string) => request<Month>(`/api/analytics/month?month=${month}`),

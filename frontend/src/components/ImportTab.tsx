@@ -33,7 +33,7 @@ const GOAL_FIELDS: { key: keyof Omit<Settings, "updated_at" | "current_weight_kg
 
 type Report = { ok: boolean; text: string };
 
-export function ImportTab({ date, setDate, toast }: Shared) {
+export function ImportTab({ date, setDate, toast, logout }: Shared) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState("");
   const [report, setReport] = useState<Report | null>(null);
@@ -272,6 +272,12 @@ export function ImportTab({ date, setDate, toast }: Shared) {
           {status && status.recent_logs.length === 0 && <div className="item-meta">Операций пока не было.</div>}
         </div>
       </div>
+
+      {logout && (
+        <button type="button" className="btn-sm wide" style={{ marginTop: 16 }} onClick={logout}>
+          Выйти из аккаунта
+        </button>
+      )}
 
       {confirmRestore && (
         <div className="modal-backdrop">

@@ -1,0 +1,73 @@
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.auth import COOKIE_NAME, LoginThrottle, credentials_match, issue_token, signing_key, token_valid
+from app.core.config import get_settings
+
+router = APIRouter(prefix="/auth")
+throttle = LoginThrottle()
+
+PUBLIC_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me"}
+
+
+class LoginIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(max_length=200)
+    password: str = Field(max_length=500)
+
+
+def auth_enabled() -> bool:
+    return bool(get_settings().auth_password)
+
+
+def session_key() -> bytes:
+    settings = get_settings()
+    return signing_key(settings.auth_secret, settings.auth_username, settings.auth_password)
+
+
+def is_authenticated(request: Request) -> bool:
+    if not auth_enabled():
+        return True
+    return token_valid(session_key(), get_settings().auth_username, request.cookies.get(COOKIE_NAME))
+
+
+def client_ip(request: Request) -> str:
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
+
+
+@router.get("/me")
+async def me(request: Request):
+    return {"enabled": auth_enabled(), "authenticated": is_authenticated(request)}
+
+
+@router.post("/login")
+async def login(payload: LoginIn, request: Request, response: Response):
+    settings = get_settings()
+    if not auth_enabled():
+        return {"enabled": False, "authenticated": True}
+    client = client_ip(request)
+    wait = throttle.retry_after(client)
+    if wait:
+        raise HTTPException(429, f"Слишком много попыток. Повторите через {max(1, wait // 60)} мин.", headers={"Retry-After": str(wait)})
+    if not credentials_match(payload.username.strip(), payload.password, settings.auth_username, settings.auth_password):
+        throttle.fail(client)
+        raise HTTPException(401, "Неверный логин или пароль")
+    throttle.reset(client)
+    ttl = settings.auth_session_days * 86_400
+    response.set_cookie(
+        COOKIE_NAME,
+        issue_token(session_key(), settings.auth_username, ttl),
+        max_age=ttl,
+        httponly=True,
+        samesite="strict",
+        secure=settings.auth_cookie_secure,
+        path="/",
+    )
+    return {"enabled": True, "authenticated": True}
+
+
+@router.post("/logout")
+async def logout(response: Response):
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"enabled": auth_enabled(), "authenticated": False}

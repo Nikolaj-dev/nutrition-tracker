@@ -13,6 +13,7 @@
 3. **Идемпотентность:** повторный импорт или восстановление не создаёт дубликатов. Ключ записи — `id` вида `YYYY-MM-DD_HH-MM-SS` или `YYYY-MM-DD_HH-MM-SS_N`. Если `id` в JSON не указан, сервис сначала ищет уже записанную запись с тем же `recorded_at`, `item_name`, `entry_type` и `calories` и обновляет её; если такой нет — выдаёт новый `id` по `recorded_at`. Так повторный импорт того же файла не создаёт дублей и без `id`.
 4. **Неделимость недельного цикла:** зеркала группируются по 7-дневным неделям **с четверга по среду** (старт цикла: четверг, 17 декабря 2026 г.). Неделя, начавшаяся в одном месяце и закончившаяся в другом, относится к месяцу начала.
 5. **Отказоустойчивость:** потеря основной БД не приводит к потере данных — при старте с пустой основной БД сервис сам восстанавливает её из резервной.
+6. **Один пользователь:** вход по логину и паролю из `.env` (`AUTH_USERNAME`, `AUTH_PASSWORD`). После входа выдаётся подписанная httpOnly-cookie `nt_session` на `AUTH_SESSION_DAYS` дней (по умолчанию 30). Без неё все `/api/*`, кроме `/api/health` и `/api/auth/*`, отвечают 401. После 5 неверных попыток за 15 минут вход с этого IP блокируется (429). Смена пароля завершает все сессии. Пустой `AUTH_PASSWORD` отключает вход — только для локальной разработки.
 
 ---
 
@@ -76,6 +77,7 @@
 * `POST /api/sync/restore-all` — полное восстановление основной БД из резервной.
 * `GET /api/sync/status` — последний импорт, последний бэкап, доступность резервной БД, число зеркал и записей, 5 последних операций.
 * `GET /api/health` — проверка живости для Docker.
+* `GET /api/auth/me` — `{enabled, authenticated}`; `POST /api/auth/login` `{username, password}` — ставит cookie сессии; `POST /api/auth/logout` — удаляет её.
 
 ---
 
@@ -204,6 +206,10 @@ TZ=Asia/Qyzylorda
 DATABASE_URL=postgresql+asyncpg://nutrition_user:strong_password@db:5432/nutrition_db
 BACKUP_DATABASE_URL=postgresql+asyncpg://backup_user:backup_password@backup_db:5432/nutrition_backups
 SYNC_INTERVAL_HOURS=8
+AUTH_USERNAME=admin
+AUTH_PASSWORD=            # пусто — вход отключён
+AUTH_SESSION_DAYS=30
+AUTH_COOKIE_SECURE=false  # true, когда сайт работает по HTTPS
 ```
 
 ### 6.4. Автодеплой

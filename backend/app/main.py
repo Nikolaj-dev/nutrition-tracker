@@ -3,9 +3,12 @@ from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.api.auth import PUBLIC_PATHS, auth_enabled, is_authenticated
+from app.api.auth import router as auth_router
 from app.api.router import router
 from app.core.config import get_settings
 from app.core.timeutil import ZONE, cron_hours
@@ -38,6 +41,8 @@ async def prepare_storage() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.mirror = mirror_service
+    if not auth_enabled():
+        logger.warning("AUTH_PASSWORD is empty: the API is open without login")
     await prepare_storage()
     settings = get_settings()
     scheduler = AsyncIOScheduler(timezone=ZONE)
@@ -61,6 +66,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Nutrition Tracker", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    path = request.url.path.rstrip("/") or "/"
+    if request.method != "OPTIONS" and path.startswith("/api") and path not in PUBLIC_PATHS and not is_authenticated(request):
+        return JSONResponse({"detail": "Требуется вход"}, status_code=401)
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -68,4 +83,5 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth_router, prefix="/api")
 app.include_router(router, prefix="/api")
