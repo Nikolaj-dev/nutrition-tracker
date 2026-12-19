@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: nutrition_user
       POSTGRES_PASSWORD: strong_password
@@ -16,6 +17,7 @@ services:
 
   backup_db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: backup_user
       POSTGRES_PASSWORD: backup_password
@@ -31,6 +33,7 @@ services:
 
   backend:
     build: ./backend
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
@@ -59,12 +62,32 @@ services:
 
   frontend:
     build: ./frontend
+    restart: unless-stopped
     ports:
-      - "0.0.0.0:8080:80"
+      - "${FRONTEND_BIND:-0.0.0.0}:8080:80"
     depends_on:
       backend:
         condition: service_healthy
 
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
 volumes:
   pg_data:
   pg_backup_data:
+  caddy_data:
+  caddy_config:

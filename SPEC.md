@@ -198,7 +198,10 @@ nutrition-tracker/
 1. **`db`** — основная БД (`postgres:16-alpine`, volume `pg_data`, healthcheck `pg_isready`).
 2. **`backup_db`** — резервная БД (`postgres:16-alpine`, volume `pg_backup_data`, healthcheck).
 3. **`backend`** — при старте прогоняет `alembic upgrade head`, стартует после готовности обеих БД, healthcheck `/api/health`.
-4. **`frontend`** (Nginx) — раздаёт статику PWA и проксирует `/api/*` на `backend:8000`, порт `8080`.
+4. **`frontend`** (Nginx) — раздаёт статику PWA и проксирует `/api/*` на `backend:8000`, порт `8080` (адрес привязки — `FRONTEND_BIND`, по умолчанию `0.0.0.0`).
+5. **`caddy`** — только в профиле `https` (`COMPOSE_PROFILES=https`): слушает 80/443, сам получает и продлевает сертификат Let's Encrypt для `SITE_DOMAIN`, перенаправляет HTTP на HTTPS и проксирует на `frontend`. Сертификаты хранятся в volume `caddy_data`.
+
+У всех сервисов `restart: unless-stopped`, поэтому стек поднимается сам после перезагрузки сервера.
 
 ### 6.3. Переменные окружения (`.env`)
 ```env
@@ -210,6 +213,10 @@ AUTH_USERNAME=admin
 AUTH_PASSWORD=            # пусто — вход отключён
 AUTH_SESSION_DAYS=30
 AUTH_COOKIE_SECURE=false  # true, когда сайт работает по HTTPS
+# Только на сервере:
+COMPOSE_PROFILES=https
+SITE_DOMAIN=155-212-173-226.sslip.io
+FRONTEND_BIND=127.0.0.1
 ```
 
 ### 6.4. Автодеплой
