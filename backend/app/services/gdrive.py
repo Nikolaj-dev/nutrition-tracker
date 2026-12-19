@@ -1,0 +1,191 @@
+import asyncio
+import json
+import logging
+import time
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+
+import httpx
+
+from app.core.config import get_settings
+from app.core.timeutil import month_cluster, now_tz, week_cluster
+
+logger = logging.getLogger(__name__)
+
+API = "https://www.googleapis.com/drive/v3/files"
+UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
+FOLDER = "application/vnd.google-apps.folder"
+TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+
+
+class DriveError(RuntimeError):
+    pass
+
+
+def day_path(day: date) -> tuple[str, str, str]:
+    """Month folder (by the week's start), week folder, file name — as in the original backup layout."""
+    return month_cluster(day), week_cluster(day), f"{day.isoformat()}.json"
+
+
+class DriveClient:
+    def __init__(self, token_path: str, root_id: str) -> None:
+        self.token_path = token_path
+        self.root_id = root_id
+        self._access = ""
+        self._expires_at = 0.0
+        self._folders: dict[tuple[str, str], str] = {}
+
+    async def _token(self, client: httpx.AsyncClient) -> str:
+        if self._access and time.time() < self._expires_at - 60:
+            return self._access
+        try:
+            stored = json.loads(Path(self.token_path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise DriveError(f"Нет токена Google ({self.token_path})") from exc
+        response = await client.post(
+            stored.get("token_uri", "https://oauth2.googleapis.com/token"),
+            data={
+                "client_id": stored["client_id"],
+                "client_secret": stored["client_secret"],
+                "refresh_token": stored["refresh_token"],
+                "grant_type": "refresh_token",
+            },
+        )
+        if response.status_code != 200:
+            reason = response.json().get("error", response.status_code) if response.content else response.status_code
+            hint = " — токен отозван или истёк, нужна повторная авторизация" if reason == "invalid_grant" else ""
+            raise DriveError(f"Google не обновил токен: {reason}{hint}")
+        body = response.json()
+        self._access = body["access_token"]
+        self._expires_at = time.time() + int(body.get("expires_in", 3600))
+        return self._access
+
+    async def _call(self, client: httpx.AsyncClient, method: str, url: str, **kwargs) -> httpx.Response:
+        for attempt in range(2):
+            headers = {**kwargs.pop("headers", {}), "Authorization": f"Bearer {await self._token(client)}"}
+            response = await client.request(method, url, headers=headers, **kwargs)
+            if response.status_code == 401 and attempt == 0:
+                self._access = ""
+                continue
+            if response.status_code >= 400 and not (method == "DELETE" and response.status_code == 404):
+                raise DriveError(f"Drive {method} {response.status_code}: {response.text[:200]}")
+            return response
+        raise DriveError("Drive отклонил токен")
+
+    async def _find(self, client: httpx.AsyncClient, parent: str, name: str, folder: bool) -> str | None:
+        kind = f"mimeType = '{FOLDER}'" if folder else f"mimeType != '{FOLDER}'"
+        query = f"'{parent}' in parents and name = '{name}' and {kind} and trashed = false"
+        response = await self._call(client, "GET", API, params={"q": query, "fields": "files(id)", "pageSize": 1})
+        files = response.json().get("files", [])
+        return files[0]["id"] if files else None
+
+    async def _folder(self, client: httpx.AsyncClient, parent: str, name: str) -> str:
+        key = (parent, name)
+        if key not in self._folders:
+            found = await self._find(client, parent, name, folder=True)
+            if found is None:
+                created = await self._call(client, "POST", API, params={"fields": "id"}, json={"name": name, "mimeType": FOLDER, "parents": [parent]})
+                found = created.json()["id"]
+            self._folders[key] = found
+        return self._folders[key]
+
+    async def _put_json(self, client: httpx.AsyncClient, parent: str, name: str, payload) -> None:
+        content = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+        existing = await self._find(client, parent, name, folder=False)
+        if existing:
+            await self._call(client, "PATCH", f"{UPLOAD}/{existing}", params={"uploadType": "media"}, content=content, headers={"Content-Type": "application/json"})
+            return
+        boundary = "nutrition-backup-boundary"
+        meta = json.dumps({"name": name, "parents": [parent], "mimeType": "application/json"})
+        body = (
+            f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n"
+            f"--{boundary}\r\nContent-Type: application/json\r\n\r\n"
+        ).encode("utf-8") + content + f"\r\n--{boundary}--".encode("utf-8")
+        await self._call(
+            client, "POST", UPLOAD, params={"uploadType": "multipart", "fields": "id"}, content=body, headers={"Content-Type": f"multipart/related; boundary={boundary}"}
+        )
+
+    async def _delete(self, client: httpx.AsyncClient, parent: str, name: str) -> None:
+        existing = await self._find(client, parent, name, folder=False)
+        if existing:
+            await self._call(client, "DELETE", f"{API}/{existing}")
+
+    async def sync(self, days: dict[date, dict | None], documents: dict) -> int:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            written = 0
+            for day, payload in sorted(days.items()):
+                month, week, name = day_path(day)
+                week_id = await self._folder(client, await self._folder(client, self.root_id, month), week)
+                if payload is None:
+                    await self._delete(client, week_id, name)
+                else:
+                    await self._put_json(client, week_id, name, payload)
+                    written += 1
+            for key, payload in documents.items():
+                await self._put_json(client, self.root_id, f"_{key}.json", payload)
+            return written
+
+
+@dataclass
+class DriveStatus:
+    enabled: bool
+    last_success_at: datetime | None = None
+    last_error: str = ""
+    last_error_at: datetime | None = None
+    pending_days: int = 0
+
+
+class DriveBackup:
+    """Uploads mirrors in the background so slow Drive calls never delay API responses."""
+
+    def __init__(self) -> None:
+        settings = get_settings()
+        self.enabled = bool(settings.gdrive_backups_folder_id) and Path(settings.google_token_path).is_file()
+        self.client = DriveClient(settings.google_token_path, settings.gdrive_backups_folder_id) if self.enabled else None
+        self.status = DriveStatus(self.enabled)
+        self._days: dict[date, dict | None] = {}
+        self._documents: dict = {}
+        self._wake = asyncio.Event()
+        self._task: asyncio.Task | None = None
+
+    def start(self) -> None:
+        if self.enabled and self._task is None:
+            self._task = asyncio.create_task(self._run())
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            self._task = None
+
+    def enqueue(self, days: dict[date, dict | None], documents: dict) -> None:
+        if not self.enabled:
+            return
+        self._days.update(days)
+        self._documents.update(documents)
+        self.status.pending_days = len(self._days)
+        self._wake.set()
+
+    async def _run(self) -> None:
+        while True:
+            await self._wake.wait()
+            self._wake.clear()
+            days, documents = self._days, self._documents
+            self._days, self._documents = {}, {}
+            try:
+                await self.client.sync(days, documents)
+            except Exception as exc:
+                logger.warning("drive backup failed: %s", exc)
+                for day, payload in days.items():
+                    self._days.setdefault(day, payload)
+                for key, payload in documents.items():
+                    self._documents.setdefault(key, payload)
+                self.status.last_error = str(exc)[:300]
+                self.status.last_error_at = now_tz()
+                self.status.pending_days = len(self._days)
+                await asyncio.sleep(60)
+                self._wake.set()
+                continue
+            self.status.last_success_at = now_tz()
+            self.status.last_error = ""
+            self.status.pending_days = len(self._days)

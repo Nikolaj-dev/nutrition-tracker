@@ -1,0 +1,93 @@
+from datetime import date as Date
+from datetime import datetime, time
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.router import build_dashboard, create_entry_row, mirror_of
+from app.core.timeutil import ZONE, iso_seconds, now_tz, today_in_zone
+from app.db.models import ChatMessage
+from app.db.session import get_session
+from app.services import gemini
+
+router = APIRouter()
+
+MAX_IMAGE_BASE64 = 6_000_000
+
+
+class ChatImageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
+    data: str = Field(min_length=1, max_length=MAX_IMAGE_BASE64)
+
+
+class ChatIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(default="", max_length=2000)
+    date: Date | None = None
+    image: ChatImageIn | None = None
+
+
+def message_payload(row: ChatMessage) -> dict:
+    return {
+        "id": row.id,
+        "role": row.role,
+        "text": row.text,
+        "has_photo": row.has_photo,
+        "date": row.consumed_date.isoformat(),
+        "items": row.items or [],
+        "created_at": iso_seconds(row.created_at),
+    }
+
+
+@router.get("/chat")
+async def chat_history(limit: Annotated[int, Query(ge=1, le=300)] = 80, session: AsyncSession = Depends(get_session)):
+    rows = list(await session.scalars(select(ChatMessage).order_by(ChatMessage.id.desc()).limit(limit)))
+    return {"configured": gemini.configured(), "messages": [message_payload(row) for row in reversed(rows)]}
+
+
+@router.post("/chat")
+async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depends(get_session)):
+    text = " ".join(body.text.split())
+    if not text and body.image is None:
+        raise HTTPException(status_code=422, detail="Напишите сообщение или приложите фото")
+    day = body.date or today_in_zone()
+    now = now_tz()
+    fallback_time = now if day == now.date() else datetime.combine(day, time(12, 0), tzinfo=ZONE)
+
+    recent = list(await session.scalars(select(ChatMessage).order_by(ChatMessage.id.desc()).limit(gemini.HISTORY_LIMIT)))
+    history = [(row.role, row.text) for row in reversed(recent)]
+    dashboard = await build_dashboard(session, day)
+    eaten = {"calories": dashboard["eaten_calories"], "protein": dashboard["protein"], "fat": dashboard["fat"], "carbs": dashboard["carbs"]}
+    note = gemini.context_note(day, now, dashboard["targets"], eaten)
+    image = gemini.ChatImage(body.image.mime_type, body.image.data) if body.image else None
+
+    try:
+        analysis = await gemini.analyze(text, image, history, note, day, fallback_time)
+    except gemini.GeminiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    items = []
+    for entry in analysis.entries:
+        raw = await create_entry_row(session, entry)
+        items.append({key: raw[key] for key in ("id", "entry_type", "item_name", "amount_text", "calories", "calories_dev")})
+
+    user = ChatMessage(role="user", text=text, has_photo=image is not None, consumed_date=day, items=[], created_at=now)
+    bot = ChatMessage(role="bot", text=analysis.reply, has_photo=False, consumed_date=day, items=items, created_at=now_tz())
+    session.add_all([user, bot])
+    await session.commit()
+    if items:
+        await mirror_of(request).push_dates([day])
+    return {"messages": [message_payload(user), message_payload(bot)], "added": len(items)}
+
+
+@router.delete("/chat", status_code=204)
+async def chat_clear(session: AsyncSession = Depends(get_session)):
+    await session.execute(delete(ChatMessage))
+    await session.commit()
+    return Response(status_code=204)

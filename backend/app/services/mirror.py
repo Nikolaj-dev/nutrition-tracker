@@ -12,6 +12,7 @@ from app.db.models import NutritionEntry, Preset, UserSettings, WaterLog, Weight
 from app.db.session import SessionLocal, dev_mode
 from app.schemas.nutrition import EntryIn, PresetCreate
 from app.services.backup import TARGET_KEYS, build_daily_backup, preset_document, settings_document
+from app.services.gdrive import DriveBackup
 from app.services.json_import import assign_missing_ids, parse_entries
 from app.services.repository import (
     add_log,
@@ -48,8 +49,9 @@ def clip(text: str) -> str:
 
 
 class MirrorService:
-    def __init__(self) -> None:
+    def __init__(self, drive: DriveBackup | None = None) -> None:
         self.lock = asyncio.Lock()
+        self.drive = drive
 
     async def _log(self, sync_type: str, status: str, items_processed: int, details: str) -> None:
         async with SessionLocal() as session:
@@ -136,6 +138,8 @@ class MirrorService:
                     "settings": settings_document(settings),
                     "presets": [preset_document(preset) for preset in await all_presets(session)],
                 }
+            if self.drive is not None:
+                self.drive.enqueue(payloads, documents)
             async with BackupSessionLocal() as backup:
                 for day, payload in payloads.items():
                     if payload is None:

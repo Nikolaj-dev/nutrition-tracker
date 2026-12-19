@@ -403,4 +403,17 @@ async def sync_status(request: Request, session: AsyncSession = Depends(get_sess
         "mirrored_days": mirrored_days,
         "entries_count": await count_entries(session),
         "recent_logs": [log_payload(row) for row in await recent_logs(session, 5)],
+        "drive": drive_payload(mirror_of(request).drive),
+    }
+
+
+def drive_payload(drive) -> dict:
+    if drive is None or not drive.enabled:
+        return {"enabled": False, "last_success_at": None, "last_error": "", "pending_days": 0}
+    status = drive.status
+    return {
+        "enabled": True,
+        "last_success_at": iso_seconds(status.last_success_at) if status.last_success_at else None,
+        "last_error": status.last_error,
+        "pending_days": status.pending_days,
     }

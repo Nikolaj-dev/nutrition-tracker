@@ -4,6 +4,7 @@ import { todayKey } from "./format";
 import type { SettingsSection, Tab } from "./types";
 import { AnalyticsTab } from "./components/AnalyticsTab";
 import { BottomNav } from "./components/BottomNav";
+import { ChatTab } from "./components/ChatTab";
 import { JournalTab } from "./components/JournalTab";
 import { LoginScreen } from "./components/LoginScreen";
 import { PresetsTab } from "./components/PresetsTab";
@@ -153,6 +154,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
       <div className={`toast${toastShown ? " show" : ""}`}>{toastText}</div>
       <main className="app">
         {tab === "journal" && <JournalTab {...shared} addIntent={addFoodIntent} clearAddIntent={() => setAddFoodIntent(false)} />}
+        {tab === "chat" && <ChatTab {...shared} />}
         {tab === "presets" && <PresetsTab {...shared} />}
         {tab === "analytics" && (
           <AnalyticsTab {...shared} range={prefs.chartRange} setRange={(chartRange) => setPrefs({ ...prefs, chartRange })} />

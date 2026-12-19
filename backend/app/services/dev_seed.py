@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, select, text
 
 from app.core.timeutil import ZONE, iso_seconds, now_tz, today_in_zone
 from app.db.base import Base
-from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
+from app.db.models import ChatMessage, NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
 from app.db.session import DEV_SCHEMA, SessionLocal, dev_engine
 from app.schemas.nutrition import EntryIn
 from app.services.ids import allocate_entry_id
@@ -146,7 +146,7 @@ async def reseed() -> int:
     seed = build_seed(today_in_zone(), random.Random(42))
     now = now_tz()
     async with SessionLocal() as session:
-        for model in (NutritionEntry, WaterLog, WeightLog, Preset, SyncLog, UserSettings):
+        for model in (NutritionEntry, WaterLog, WeightLog, Preset, SyncLog, ChatMessage, UserSettings):
             await session.execute(delete(model))
         settings = default_settings()
         session.add(settings)

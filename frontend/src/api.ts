@@ -1,5 +1,7 @@
 import type {
   AuthState,
+  ChatMessage,
+  ChatSend,
   Dashboard,
   Entry,
   EntryDraft,
@@ -84,6 +86,9 @@ export const api = {
   putWeight: (date: string, weight_kg: number) => request<Weight>(`/api/weights/${date}`, json("PUT", { weight_kg })),
   deleteWeight: (date: string) => request<void>(`/api/weights/${date}`, { method: "DELETE" }),
   presets: () => request<{ presets: Preset[] }>("/api/presets"),
+  chatHistory: () => request<{ configured: boolean; messages: ChatMessage[] }>("/api/chat"),
+  chatSend: (body: ChatSend) => request<{ messages: ChatMessage[]; added: number }>("/api/chat", json("POST", body)),
+  chatClear: () => request<void>("/api/chat", { method: "DELETE" }),
   journalFoods: () => request<{ items: JournalFood[] }>("/api/presets/from-journal"),
   createPreset: (body: PresetDraft) => request<Preset>("/api/presets", json("POST", body)),
   updatePreset: (id: number, body: PresetDraft) => request<Preset>(`/api/presets/${id}`, json("PUT", body)),

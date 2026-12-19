@@ -1,5 +1,5 @@
 export type EntryType = "food" | "drink";
-export type Tab = "journal" | "presets" | "analytics" | "weight" | "settings";
+export type Tab = "journal" | "chat" | "presets" | "analytics" | "weight" | "settings";
 export type SettingsSection = "goals" | "import" | "backup" | "account" | "dev";
 
 export type AuthState = { enabled: boolean; authenticated: boolean };
@@ -126,7 +126,24 @@ export type SyncStatus = {
   mirrored_days: number | null;
   entries_count: number;
   recent_logs: SyncLog[];
+  drive: DriveStatus;
 };
+
+export type DriveStatus = { enabled: boolean; last_success_at: string | null; last_error: string; pending_days: number };
+
+export type ChatItem = Pick<Entry, "id" | "entry_type" | "item_name" | "amount_text" | "calories" | "calories_dev">;
+
+export type ChatMessage = {
+  id: number;
+  role: "user" | "bot";
+  text: string;
+  has_photo: boolean;
+  date: string;
+  items: ChatItem[];
+  created_at: string;
+};
+
+export type ChatSend = { text: string; date: string; image: { mime_type: string; data: string } | null };
 
 export type SyncAction = {
   status: string;

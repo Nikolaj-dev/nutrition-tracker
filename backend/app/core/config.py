@@ -16,6 +16,14 @@ class Settings(BaseSettings):
     auth_secret: str = ""
     auth_session_days: int = 30
     auth_cookie_secure: bool = False
+    # Gemini is called through the proxy when GEMINI_PROXY_URL is set (the server's own region is blocked).
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_proxy_url: str = ""
+    gemini_proxy_token: str = ""
+    # Google Drive backups use a user OAuth token: a service account has no storage quota in a personal Drive.
+    google_token_path: str = "./secrets/token.json"
+    gdrive_backups_folder_id: str = ""
 
 
 @lru_cache

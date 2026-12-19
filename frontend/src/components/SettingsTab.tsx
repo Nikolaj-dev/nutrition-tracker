@@ -33,6 +33,15 @@ const GOAL_FIELDS: { key: keyof Omit<Settings, "updated_at" | "current_weight_kg
 ];
 
 type Report = { ok: boolean; text: string };
+
+function driveLabel(status: SyncStatus | null): string {
+  if (!status) return "—";
+  const drive = status.drive;
+  if (!drive.enabled) return "не настроен";
+  if (drive.last_error) return drive.pending_days ? `ошибка, в очереди ${drive.pending_days} дн.` : "ошибка";
+  if (drive.pending_days) return `выгружается: ${drive.pending_days} дн.`;
+  return drive.last_success_at ? formatStamp(drive.last_success_at) : "ждёт первой выгрузки";
+}
 type Props = Shared & { focus: SettingsSection | null };
 
 export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
@@ -296,6 +305,11 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
             <span>Последний импорт</span>
             <span>{status?.last_import_at ? formatStamp(status.last_import_at) : "ещё не было"}</span>
           </div>
+          <div className="sys-row">
+            <span>Google Drive</span>
+            <span className={status?.drive.last_error ? "log-err" : ""}>{driveLabel(status)}</span>
+          </div>
+          {status?.drive.last_error && <div className="item-meta log-err">{status.drive.last_error}</div>}
           {devMode && <div className="item-meta">В DEV-режиме резервная база не используется.</div>}
           <div className="btn-col">
             <button type="button" className="btn-outline wide" disabled={busy !== "" || devMode} onClick={() => void runBackup()}>
