@@ -185,6 +185,7 @@ nutrition-tracker/
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend/               # React PWA (Vite), Dockerfile: Node build -> Nginx
+├── deploy/                 # Автодеплой на сервер: скрипт и systemd-таймер
 ├── the_base/               # Исходный HTML-макет и первоначальное ТЗ
 ├── .env.example
 └── docker-compose.yml
@@ -204,3 +205,11 @@ DATABASE_URL=postgresql+asyncpg://nutrition_user:strong_password@db:5432/nutriti
 BACKUP_DATABASE_URL=postgresql+asyncpg://backup_user:backup_password@backup_db:5432/nutrition_backups
 SYNC_INTERVAL_HOURS=8
 ```
+
+### 6.4. Автодеплой
+Сервер сам подтягивает изменения из ветки `main`, входящие вебхуки и ключи в GitHub не нужны.
+* Репозиторий лежит в `/opt/nutrition-tracker`, `.env` там же (права `600`, в git не попадает).
+* Таймер `nutrition-autodeploy.timer` каждые 30 секунд запускает `/usr/local/bin/nutrition-autodeploy`: `git fetch`, и если `origin/main` новее последнего успешного деплоя — `git reset --hard` и `docker compose up -d --build`.
+* Хеш успешно задеплоенного коммита хранится в `/var/lib/nutrition-autodeploy/deployed`; при ошибке сборки он не обновляется, и попытка повторится на следующем тике.
+* Первичная установка: `sudo bash deploy/install.sh`. Логи: `journalctl -u nutrition-autodeploy -f`. Принудительный передеплой: `sudo nutrition-autodeploy --force`.
+* После изменения файлов в `deploy/` нужно повторно запустить `deploy/install.sh` на сервере.
