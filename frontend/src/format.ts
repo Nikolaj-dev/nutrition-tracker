@@ -60,6 +60,31 @@ export function formatTime(iso: string): string {
   return new Intl.DateTimeFormat("ru-RU", { timeZone: ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 }
 
+const MONTHS_SHORT = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+const MONTHS_TITLE = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+
+export function dayMonth(key: string): string {
+  return `${Number(key.slice(8, 10))} ${MONTHS_SHORT[Number(key.slice(5, 7)) - 1]}`;
+}
+
+export function dayRange(first: string, last: string): string {
+  if (first.slice(0, 7) === last.slice(0, 7)) return `${Number(first.slice(8, 10))}–${dayMonth(last)}`;
+  return `${dayMonth(first)} – ${dayMonth(last)}`;
+}
+
+export function monthTitle(month: string): string {
+  return `${MONTHS_TITLE[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+}
+
+export function nowTimeInZone(): string {
+  return formatTime(new Date().toISOString());
+}
+
+/** The zone has no DST, so the offset is constant. */
+export function zonedIso(day: string, time: string): string {
+  return `${day}T${time}:00+05:00`;
+}
+
 export function formatStamp(iso: string): string {
   return new Intl.DateTimeFormat("ru-RU", { timeZone: ZONE, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 }

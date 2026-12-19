@@ -1,11 +1,12 @@
 import type { Tab } from "../types";
+import { Icon, type IconName } from "./Icons";
 
-const ITEMS: { tab: Tab; icon: string; label: string }[] = [
-  { tab: "journal", icon: "📜", label: "Журнал" },
-  { tab: "import", icon: "📥", label: "Импорт" },
-  { tab: "analytics", icon: "📊", label: "Аналитика" },
-  { tab: "weight", icon: "⚖️", label: "Вес" },
-  { tab: "presets", icon: "⚡", label: "Пресеты" },
+const ITEMS: { tab: Tab; icon: IconName; label: string }[] = [
+  { tab: "journal", icon: "journal", label: "Журнал" },
+  { tab: "presets", icon: "presets", label: "Пресеты" },
+  { tab: "analytics", icon: "analytics", label: "Аналитика" },
+  { tab: "weight", icon: "weight", label: "Вес" },
+  { tab: "settings", icon: "settings", label: "Настройки" },
 ];
 
 export function BottomNav({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
@@ -13,7 +14,7 @@ export function BottomNav({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) =>
     <nav className="bottom-nav">
       {ITEMS.map((item) => (
         <button key={item.tab} type="button" className={`nav-btn${tab === item.tab ? " active" : ""}`} onClick={() => onChange(item.tab)}>
-          <span className="nav-ico">{item.icon}</span>
+          <Icon name={item.icon} size={20} />
           <span>{item.label}</span>
         </button>
       ))}

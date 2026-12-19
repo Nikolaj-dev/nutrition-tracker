@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { AUTH_REQUIRED, api, isDevMode } from "./api";
+import { AUTH_REQUIRED, api, isDevMode, messageOf } from "./api";
 import { todayKey } from "./format";
-import type { Tab } from "./types";
+import type { SettingsSection, Tab } from "./types";
 import { AnalyticsTab } from "./components/AnalyticsTab";
 import { BottomNav } from "./components/BottomNav";
-import { ImportTab } from "./components/ImportTab";
 import { JournalTab } from "./components/JournalTab";
 import { LoginScreen } from "./components/LoginScreen";
 import { PresetsTab } from "./components/PresetsTab";
+import { SettingsTab } from "./components/SettingsTab";
 import { WeightTab } from "./components/WeightTab";
 
 const PREFS_KEY = "chronicles-ui";
+const UNDO_MS = 5000;
 
 type Prefs = { chartRange: 7 | 30; weightMode: "cal" | "dyn" };
 
@@ -29,7 +30,10 @@ export type Shared = {
   calMonth: string;
   setCalMonth: (month: string) => void;
   goTo: (tab: Tab) => void;
+  openSettings: (section: SettingsSection) => void;
+  startAddFood: () => void;
   toast: (message: string) => void;
+  deferDelete: (message: string, commit: () => Promise<void>, undo: () => void) => void;
   logout: (() => void) | null;
 };
 
@@ -58,14 +62,21 @@ export function App() {
   return <Tracker logout={access === "signed-in" ? () => void logout() : null} />;
 }
 
+type Snack = { message: string; undo: () => void };
+type PendingDelete = { commit: () => Promise<void>; timer: number };
+
 function Tracker({ logout }: { logout: (() => void) | null }) {
   const [tab, setTab] = useState<Tab>("journal");
   const [date, setDate] = useState(todayKey);
   const [calMonth, setCalMonth] = useState(() => todayKey().slice(0, 7));
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const [settingsFocus, setSettingsFocus] = useState<SettingsSection | null>(null);
+  const [addFoodIntent, setAddFoodIntent] = useState(false);
   const [toastText, setToastText] = useState("");
   const [toastShown, setToastShown] = useState(false);
+  const [snack, setSnack] = useState<Snack | null>(null);
   const toastTimer = useRef<number>();
+  const pending = useRef<PendingDelete | null>(null);
 
   useEffect(() => {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -78,24 +89,85 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
     toastTimer.current = window.setTimeout(() => setToastShown(false), 2200);
   }
 
-  const shared: Shared = { date, setDate, calMonth, setCalMonth, goTo: setTab, toast, logout };
+  function flushDelete() {
+    const current = pending.current;
+    if (!current) return;
+    pending.current = null;
+    window.clearTimeout(current.timer);
+    setSnack(null);
+    current.commit().catch((reason) => toast(messageOf(reason, "Не удалось удалить")));
+  }
+
+  function deferDelete(message: string, commit: () => Promise<void>, undo: () => void) {
+    flushDelete();
+    const timer = window.setTimeout(flushDelete, UNDO_MS);
+    pending.current = { commit, timer };
+    setSnack({
+      message,
+      undo: () => {
+        window.clearTimeout(timer);
+        pending.current = null;
+        setSnack(null);
+        undo();
+      },
+    });
+  }
+
+  useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && flushDelete();
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
+
+  function goTo(next: Tab) {
+    if (next !== "settings") setSettingsFocus(null);
+    setTab(next);
+  }
+
+  const shared: Shared = {
+    date,
+    setDate,
+    calMonth,
+    setCalMonth,
+    goTo,
+    openSettings: (section) => {
+      setSettingsFocus(section);
+      setTab("settings");
+    },
+    startAddFood: () => {
+      setAddFoodIntent(true);
+      setTab("journal");
+    },
+    toast,
+    deferDelete,
+    logout,
+  };
 
   return (
     <>
+      {isDevMode() && (
+        <div className="dev-flag" aria-label="DEV-режим: тестовые данные">
+          <span>DEV · тестовые данные</span>
+        </div>
+      )}
       <div className={`toast${toastShown ? " show" : ""}`}>{toastText}</div>
-      <div className="app-shell">
-        {isDevMode() && <div className="dev-banner">DEV-режим · тестовые данные</div>}
-        <main className="app">
-          {tab === "journal" && <JournalTab {...shared} />}
-          {tab === "import" && <ImportTab {...shared} />}
-          {tab === "analytics" && (
-            <AnalyticsTab {...shared} range={prefs.chartRange} setRange={(chartRange) => setPrefs({ ...prefs, chartRange })} />
-          )}
-          {tab === "weight" && <WeightTab {...shared} mode={prefs.weightMode} setMode={(weightMode) => setPrefs({ ...prefs, weightMode })} />}
-          {tab === "presets" && <PresetsTab {...shared} />}
-        </main>
-      </div>
-      <BottomNav tab={tab} onChange={setTab} />
+      <main className="app">
+        {tab === "journal" && <JournalTab {...shared} addIntent={addFoodIntent} clearAddIntent={() => setAddFoodIntent(false)} />}
+        {tab === "presets" && <PresetsTab {...shared} />}
+        {tab === "analytics" && (
+          <AnalyticsTab {...shared} range={prefs.chartRange} setRange={(chartRange) => setPrefs({ ...prefs, chartRange })} />
+        )}
+        {tab === "weight" && <WeightTab {...shared} mode={prefs.weightMode} setMode={(weightMode) => setPrefs({ ...prefs, weightMode })} />}
+        {tab === "settings" && <SettingsTab {...shared} focus={settingsFocus} />}
+      </main>
+      {snack && (
+        <div className="snackbar" role="status">
+          <span>{snack.message}</span>
+          <button type="button" onClick={snack.undo}>Отменить</button>
+          <div className="snackbar-timer" style={{ animationDuration: `${UNDO_MS}ms` }} />
+        </div>
+      )}
+      <BottomNav tab={tab} onChange={goTo} />
     </>
   );
 }

@@ -200,16 +200,21 @@ async def import_entries(request: Request):
     }
 
 
-async def create_entry_row(session: AsyncSession, body: EntryCreate) -> dict:
-    recorded = now_tz().replace(microsecond=0) if body.recorded_at is None else as_zone(body.recorded_at).replace(microsecond=0)
+def entry_raw(body: EntryCreate, default_recorded: datetime) -> dict:
+    recorded = as_zone(body.recorded_at or default_recorded).replace(microsecond=0)
     consumed = body.consumed_date or recorded.date()
     if recorded.date() != consumed:
         recorded = datetime.combine(consumed, recorded.time(), tzinfo=ZONE)
     raw = body.model_dump(mode="json", exclude={"recorded_at", "consumed_date"})
     raw["recorded_at"] = iso_seconds(recorded)
     raw["consumed_date"] = consumed.isoformat()
+    return raw
+
+
+async def create_entry_row(session: AsyncSession, body: EntryCreate) -> dict:
+    raw = entry_raw(body, now_tz())
     entry = EntryIn.model_validate(raw)
-    entry.id = allocate_entry_id(recorded, await taken_ids_for(session, [entry]))
+    entry.id = allocate_entry_id(entry.recorded_at, await taken_ids_for(session, [entry]))
     raw = {"id": entry.id, **raw}
     await upsert_entry(session, entry, raw)
     await session.commit()
@@ -220,6 +225,19 @@ async def create_entry_row(session: AsyncSession, body: EntryCreate) -> dict:
 async def create_entry(body: EntryCreate, request: Request, session: AsyncSession = Depends(get_session)):
     raw = await create_entry_row(session, body)
     await mirror_of(request).push_dates([date.fromisoformat(raw["consumed_date"])])
+    return raw
+
+
+@router.put("/entries/{entry_id}")
+async def update_entry(entry_id: str, body: EntryCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    row = await session.get(NutritionEntry, entry_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    previous_day = row.consumed_date
+    raw = {"id": entry_id, **entry_raw(body, row.recorded_at)}
+    await upsert_entry(session, EntryIn.model_validate(raw), raw)
+    await session.commit()
+    await mirror_of(request).push_dates([previous_day, date.fromisoformat(raw["consumed_date"])])
     return raw
 
 
@@ -286,6 +304,19 @@ async def list_presets(session: AsyncSession = Depends(get_session)):
 async def create_preset(body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
     row = Preset(**body.model_dump(), created_at=now_tz())
     session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    await mirror_of(request).push_dates([])
+    return preset_payload(row)
+
+
+@router.put("/presets/{preset_id}")
+async def update_preset(preset_id: int, body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    row = await session.get(Preset, preset_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Пресет не найден")
+    for key, value in body.model_dump().items():
+        setattr(row, key, value)
     await session.commit()
     await session.refresh(row)
     await mirror_of(request).push_dates([])

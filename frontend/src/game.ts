@@ -19,6 +19,14 @@ export function achievementsDone(streak: number): number {
   return ACHIEVEMENTS.filter((item) => streak >= item.n).length;
 }
 
+export type CalorieZone = "none" | "under" | "norm" | "over";
+
+export function calorieZone(hp: number, corridorMin: number, limit: number): CalorieZone {
+  if (hp <= 0) return "none";
+  if (limit > 0 && hp > limit) return "over";
+  return hp >= corridorMin ? "norm" : "under";
+}
+
 export function balanceColor(hp: number, kcal: number): string {
   if (kcal > 0 && hp > kcal) return "#c94a3d";
   return hpColor(kcal > 0 ? hp / kcal : 0);

@@ -1,17 +1,62 @@
 import { useEffect, useRef, useState } from "react";
 import type { Shared } from "../App";
 import { api, messageOf } from "../api";
-import { formatTime, iconFor, ru, shiftDate, todayKey } from "../format";
+import { dayMonth, formatTime, iconFor, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
 import { achievementsDone, balanceColor, heroLevel, heroRank } from "../game";
-import type { Dashboard } from "../types";
+import type { Dashboard, Entry, EntryDraft, Preset } from "../types";
+import { Icon } from "./Icons";
+import { NutritionForm, type Nutrition } from "./NutritionForm";
+import { Sheet } from "./Sheet";
 
-const CIRC = 2 * Math.PI * 70;
+const R = 70;
+const CIRC = 2 * Math.PI * R;
 const WATER_STEP = 300;
+const DAY_CLOSES_AT_HOUR = 21;
+const CRITICAL_SHORTFALL = 0.7;
 
-export function JournalTab({ date, setDate, goTo, toast }: Shared) {
+type SheetState = { kind: "preset" } | { kind: "manual" } | { kind: "edit"; entry: Entry } | null;
+type Props = Shared & { addIntent: boolean; clearAddIntent: () => void };
+type Badge = "ok" | "alert" | null;
+
+function toEntryDraft(value: Nutrition, day: string): EntryDraft {
+  return {
+    recorded_at: zonedIso(day, value.time),
+    consumed_date: day,
+    entry_type: value.entry_type,
+    item_name: value.name,
+    amount_text: value.amount_text,
+    grams_est: value.grams_est,
+    calories: value.calories,
+    calories_dev: value.calories_dev,
+    protein: value.protein,
+    fat: value.fat,
+    carbs: value.carbs,
+    fiber: value.fiber,
+  };
+}
+
+function withoutEntry(data: Dashboard, entry: Entry | undefined): Dashboard {
+  if (!entry) return data;
+  const liquid = entry.entry_type === "drink" ? entry.grams_est : 0;
+  return {
+    ...data,
+    entries: data.entries.filter((item) => item.id !== entry.id),
+    eaten_calories: data.eaten_calories - entry.calories,
+    calories_dev: data.calories_dev - entry.calories_dev,
+    protein: data.protein - entry.protein,
+    fat: data.fat - entry.fat,
+    carbs: data.carbs - entry.carbs,
+    fiber: data.fiber - entry.fiber,
+    liquid_ml: data.liquid_ml - liquid,
+  };
+}
+
+export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDelete, addIntent, clearAddIntent }: Props) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
   const [flash, setFlash] = useState(false);
+  const [sheet, setSheet] = useState<SheetState>(null);
+  const [hiddenId, setHiddenId] = useState<string | null>(null);
   const previous = useRef<{ date: string; hp: number } | null>(null);
   const requestId = useRef(0);
 
@@ -42,32 +87,68 @@ export function JournalTab({ date, setDate, goTo, toast }: Shared) {
     void load(date);
   }, [date]);
 
+  useEffect(() => {
+    if (!addIntent) return;
+    setSheet({ kind: "manual" });
+    clearAddIntent();
+  }, [addIntent]);
+
   async function changeWater(delta: number) {
     try {
       show(await api.water(date, delta));
-      toast(`${delta > 0 ? "+" : ""}${delta} мл гидратации`);
+      toast(`${delta > 0 ? "+" : "−"}${Math.abs(delta)} мл гидратации`);
     } catch (reason) {
       toast(messageOf(reason, "Не удалось изменить воду"));
     }
   }
 
-  async function remove(id: string) {
+  async function addManual(value: Nutrition) {
+    await api.createEntry(toEntryDraft(value, date));
+    setSheet(null);
+    toast(`«${value.name}» добавлено`);
+    await load(date);
+  }
+
+  async function saveEdit(entry: Entry, value: Nutrition) {
+    await api.updateEntry(entry.id, toEntryDraft(value, date));
+    setSheet(null);
+    toast("Запись обновлена");
+    await load(date);
+  }
+
+  async function applyPreset(preset: Preset) {
     try {
-      await api.deleteEntry(id);
-      toast("Запись удалена");
+      await api.applyPreset(preset.id, date);
+      setSheet(null);
+      toast(`«${preset.name}» добавлено`);
       await load(date);
     } catch (reason) {
-      toast(messageOf(reason, "Не удалось удалить запись"));
+      toast(messageOf(reason, "Не удалось применить пресет"));
     }
   }
 
+  function remove(entry: Entry) {
+    setSheet(null);
+    setHiddenId(entry.id);
+    deferDelete(
+      `«${entry.item_name}» удалено`,
+      async () => {
+        await api.deleteEntry(entry.id);
+        await load(date);
+        setHiddenId(null);
+      },
+      () => setHiddenId(null),
+    );
+  }
+
+  const isToday = date === todayKey();
   const header = (
     <header className="header">
       <div>
         <div className="date-nav">
           <button type="button" className="date-btn" onClick={() => setDate(shiftDate(date, -1))}>‹</button>
           <button type="button" className="date-line" onClick={() => setDate(todayKey())}>
-            {date === todayKey() ? `СЕГОДНЯ • ${date}` : date}
+            {isToday ? `СЕГОДНЯ • ${dayMonth(date)}` : dayMonth(date)}
           </button>
           <button type="button" className="date-btn" onClick={() => setDate(shiftDate(date, 1))}>›</button>
         </div>
@@ -89,28 +170,35 @@ export function JournalTab({ date, setDate, goTo, toast }: Shared) {
     );
   }
 
-  const goals = data.targets;
+  const view = withoutEntry(data, data.entries.find((entry) => entry.id === hiddenId));
+  const goals = view.targets;
   const kcal = goals.daily_calorie_target;
   const kcalMin = goals.calorie_corridor_min;
-  const hp = data.eaten_calories;
+  const hp = view.eaten_calories;
   const ratio = kcal > 0 ? hp / kcal : 0;
   const color = balanceColor(hp, kcal);
-  const fillWidth = `${Math.min(100, ratio * 100)}%`;
-  const corridorLeft = kcal > 0 ? Math.min(100, (kcalMin / kcal) * 100) : 100;
-  const water = data.liquid_ml;
+  const corridorStart = kcal > 0 ? Math.min(1, kcalMin / kcal) : 1;
+  const corridorAngle = corridorStart * 2 * Math.PI;
+  const water = view.liquid_ml;
   const waterGoal = goals.daily_water_target_ml;
   const waterPct = waterGoal > 0 ? Math.round((water / waterGoal) * 100) : 0;
-  const done = achievementsDone(data.streak);
+  const done = achievementsDone(view.streak);
+  const dayClosed = date < todayKey() || (isToday && Number(nowTimeInZone().slice(0, 2)) >= DAY_CLOSES_AT_HOUR);
 
-  let pill = `До нормы: ${ru(kcalMin - hp)} HP`;
-  if (hp > kcal) pill = `Перебор: +${ru(hp - kcal)} HP (выше ${ru(kcal)})`;
-  else if (hp >= kcalMin) pill = `✨ Баланс в норме (${ru(kcalMin)} – ${ru(kcal)} HP)`;
+  let pill = `До нормы: ${ru(Math.max(0, kcalMin - hp))} HP`;
+  if (hp > kcal) pill = `Перебор: +${ru(hp - kcal)} HP`;
+  else if (hp >= kcalMin) pill = "✨ Баланс в норме";
 
+  const limitBadge = (val: number, goal: number): Badge => (goal > 0 && val > goal ? "alert" : null);
+  const minimumBadge = (val: number, goal: number): Badge => {
+    if (goal <= 0 || val >= goal) return "ok";
+    return dayClosed && val < goal * CRITICAL_SHORTFALL ? "alert" : null;
+  };
   const attrs = [
-    { label: "БЕЛОК", val: data.protein, goal: goals.protein_target_g, color: "var(--protein)" },
-    { label: "ЖИР", val: data.fat, goal: goals.fat_target_g, color: "var(--fat)" },
-    { label: "УГЛЕВОДЫ", val: data.carbs, goal: goals.carbs_target_g, color: "var(--carb)" },
-    { label: "КЛЕТЧАТКА", val: data.fiber, goal: goals.fiber_target_g, color: "var(--fiber)" },
+    { label: "Белки", val: view.protein, goal: goals.protein_target_g, color: "var(--protein)", badge: minimumBadge(view.protein, goals.protein_target_g) },
+    { label: "Жиры", val: view.fat, goal: goals.fat_target_g, color: "var(--fat)", badge: limitBadge(view.fat, goals.fat_target_g) },
+    { label: "Углеводы", val: view.carbs, goal: goals.carbs_target_g, color: "var(--carb)", badge: limitBadge(view.carbs, goals.carbs_target_g) },
+    { label: "Клетчатка", val: view.fiber, goal: goals.fiber_target_g, color: "var(--fiber)", badge: minimumBadge(view.fiber, goals.fiber_target_g) },
   ];
 
   return (
@@ -134,13 +222,22 @@ export function JournalTab({ date, setDate, goTo, toast }: Shared) {
                 <stop offset="100%" stopColor="#7be06c" />
               </linearGradient>
             </defs>
-            <circle cx="90" cy="90" r="70" fill="#0f1218" stroke="rgba(168,134,84,0.35)" strokeWidth="2" />
-            <circle cx="90" cy="90" r="70" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="8" />
+            <circle cx="90" cy="90" r={R} fill="#0f1218" stroke="rgba(168,134,84,0.35)" strokeWidth="2" />
+            <circle cx="90" cy="90" r={R} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="8" />
             <circle
-              id="orb-arc"
               cx="90"
               cy="90"
-              r="70"
+              r={R}
+              fill="none"
+              stroke="rgba(123,224,108,0.28)"
+              strokeWidth="8"
+              transform="rotate(-90 90 90)"
+              strokeDasharray={`0 ${CIRC * corridorStart} ${CIRC * (1 - corridorStart)} ${CIRC}`}
+            />
+            <circle
+              cx="90"
+              cy="90"
+              r={R}
               fill="none"
               stroke={hp > kcal ? "#c94a3d" : "url(#hpGrad)"}
               strokeWidth="8"
@@ -149,39 +246,36 @@ export function JournalTab({ date, setDate, goTo, toast }: Shared) {
               strokeDasharray={CIRC}
               strokeDashoffset={CIRC * (1 - Math.min(1, ratio))}
             />
+            <line
+              x1={90 + (R - 7) * Math.sin(corridorAngle)}
+              y1={90 - (R - 7) * Math.cos(corridorAngle)}
+              x2={90 + (R + 7) * Math.sin(corridorAngle)}
+              y2={90 - (R + 7) * Math.cos(corridorAngle)}
+              stroke="#7be06c"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
           </svg>
           <div className="orb-center">
             <div className="hp-tag">ТЕКУЩЕЕ HP</div>
             <div className="hp-number" style={{ color }}>{ru(hp)}</div>
             <div className="hp-sub">из {ru(kcal)} HP</div>
+            <div className="hp-dev">±{ru(view.calories_dev)}</div>
           </div>
         </div>
 
         <div className="status-pill">{pill}</div>
-
-        <div className="hp-linear-wrap">
-          <div className="hp-linear-head">
-            <span>0 HP</span>
-            <span>±{ru(data.calories_dev)} HP</span>
-            <span>{ru(kcal)} HP</span>
-          </div>
-          <div className="hp-linear-track">
-            <div className="hp-ghost-fill" style={{ width: fillWidth }} />
-            <div className="hp-main-fill" style={{ width: fillWidth, background: color }} />
-            <div
-              className="hp-corridor-mark"
-              style={{ left: `${corridorLeft}%`, width: `${100 - corridorLeft}%` }}
-              title={`Норма: ${ru(kcalMin)}–${ru(kcal)} HP`}
-            />
-          </div>
+        <div className="ring-legend">
+          <span><i className="legend-swatch corridor" />коридор {ru(kcalMin)}–{ru(kcal)} HP</span>
+          <span>погрешность ±{ru(view.calories_dev)} HP</span>
         </div>
 
         <div className="water-box">
           <div className="water-top">
             <div className="water-title">💧 Гидратация: <span>{ru(water)} / {ru(waterGoal)} мл</span></div>
             <div className="water-btns">
-              <button type="button" className="w-btn" disabled={data.water_extra_ml <= 0} onClick={() => void changeWater(-WATER_STEP)}>
-                -{WATER_STEP}
+              <button type="button" className="w-btn" disabled={view.water_extra_ml <= 0} onClick={() => void changeWater(-WATER_STEP)}>
+                −{WATER_STEP} мл
               </button>
               <button type="button" className="w-btn" onClick={() => void changeWater(WATER_STEP)}>+{WATER_STEP} мл</button>
             </div>
@@ -197,45 +291,63 @@ export function JournalTab({ date, setDate, goTo, toast }: Shared) {
       </div>
 
       <div className="attrs-grid">
-        {attrs.map((attr) => {
-          const ok = attr.val >= attr.goal;
-          return (
-            <div key={attr.label} className="attr-card">
-              <div className="attr-head">
-                <span className="attr-title">{attr.label}</span>
-                <span className={`attr-badge ${ok ? "ok" : "alert"}`}>{ok ? "✓" : "!"}</span>
-              </div>
-              <div className="attr-val">
-                {ru(attr.val)} <span>/ {attr.goal}г</span>
-              </div>
-              <div className="attr-bar">
-                <div className="attr-fill" style={{ width: `${Math.min(100, (attr.val / attr.goal) * 100)}%`, background: attr.color }} />
-              </div>
+        {attrs.map((attr) => (
+          <div key={attr.label} className="attr-card">
+            <div className="attr-head">
+              <span className="attr-title">{attr.label}</span>
+              {attr.badge && <span className={`attr-badge ${attr.badge}`}>{attr.badge === "ok" ? "✓" : "!"}</span>}
             </div>
-          );
-        })}
+            <div className="attr-val">
+              {ru(attr.val)} <span>/ {attr.goal} г</span>
+            </div>
+            <div className="attr-bar">
+              <div
+                className="attr-fill"
+                style={{
+                  width: `${attr.goal > 0 ? Math.min(100, (attr.val / attr.goal) * 100) : 0}%`,
+                  background: attr.badge === "alert" ? "var(--danger)" : attr.color,
+                }}
+              />
+            </div>
+          </div>
+        ))}
       </div>
 
       <button type="button" className="ach-strip" onClick={() => goTo("analytics")}>
         <div>
           <div className="ach-strip-title">🏆 Ачивки баланса (1–4 дня)</div>
-          <div className="ach-strip-sub">Открыто {done} из 4 • Стрик: {data.streak} дн.</div>
+          <div className="ach-strip-sub">Открыто {done} из 4 • Стрик: {view.streak} дн.</div>
         </div>
         <span style={{ color: "var(--gold)", fontSize: 12 }}>Открыть ›</span>
       </button>
 
       <div className="section-head">
         <h2 className="section-title">Провизия дня</h2>
-        <button type="button" className="btn-sm" onClick={() => goTo("import")}>+ JSON</button>
+      </div>
+      <div className="quick-actions">
+        <button type="button" className="btn-primary" onClick={() => setSheet({ kind: "preset" })}>
+          <Icon name="plus" size={16} /> Пресет
+        </button>
+        <button type="button" className="btn-outline" onClick={() => setSheet({ kind: "manual" })}>
+          <Icon name="plus" size={16} /> Вручную
+        </button>
+        <button type="button" className="icon-btn bordered" aria-label="Импорт JSON" title="Импорт JSON" onClick={() => openSettings("import")}>
+          <Icon name="json" size={18} />
+        </button>
       </div>
       <div className="card-list">
-        {data.entries.length === 0 && (
+        {view.entries.length === 0 && (
           <div className="item-card">
             <div className="item-meta">Записей за этот день нет</div>
           </div>
         )}
-        {data.entries.map((entry) => (
-          <div key={entry.id} className={`item-card${entry.entry_type === "drink" ? " drink" : ""}`}>
+        {view.entries.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            className={`item-card tappable${entry.entry_type === "drink" ? " drink" : ""}`}
+            onClick={() => setSheet({ kind: "edit", entry })}
+          >
             <div>
               <div className="item-name">{iconFor(entry.item_name, entry.entry_type)} {entry.item_name}</div>
               <div className="item-meta">
@@ -243,14 +355,80 @@ export function JournalTab({ date, setDate, goTo, toast }: Shared) {
                 {entry.amount_text ? ` • ${entry.amount_text}` : ""}
               </div>
               <div className="item-meta">
-                {ru(entry.calories)} HP <span className="dev-tag">(±{ru(entry.calories_dev)})</span> • Б:{ru(entry.protein, 1)} Ж:{ru(entry.fat, 1)} У:
-                {ru(entry.carbs, 1)} Кл:{ru(entry.fiber, 1)}
+                {ru(entry.calories)} HP <span className="dev-tag">±{ru(entry.calories_dev)}</span> • Б {ru(entry.protein, 1)} · Ж {ru(entry.fat, 1)} · У{" "}
+                {ru(entry.carbs, 1)} · Кл {ru(entry.fiber, 1)}
               </div>
             </div>
-            <button type="button" className="btn-sm danger" aria-label="Удалить запись" onClick={() => void remove(entry.id)}>✕</button>
-          </div>
+            <span className="item-chevron"><Icon name="chevron" size={16} /></span>
+          </button>
         ))}
       </div>
+
+      {sheet?.kind === "preset" && (
+        <PresetPicker onClose={() => setSheet(null)} onPick={(preset) => void applyPreset(preset)} onManage={() => goTo("presets")} />
+      )}
+      {sheet?.kind === "manual" && (
+        <Sheet title={`Новая запись · ${dayMonth(date)}`} onClose={() => setSheet(null)}>
+          <NutritionForm initial={{ time: isToday ? nowTimeInZone() : "12:00" }} withTime submitLabel="Добавить" onSubmit={addManual} />
+        </Sheet>
+      )}
+      {sheet?.kind === "edit" && (
+        <Sheet title="Редактировать запись" onClose={() => setSheet(null)}>
+          <NutritionForm
+            initial={{ ...sheet.entry, name: sheet.entry.item_name, time: formatTime(sheet.entry.recorded_at) }}
+            withTime
+            submitLabel="Сохранить"
+            onSubmit={(value) => saveEdit(sheet.entry, value)}
+            onDelete={() => remove(sheet.entry)}
+            deleteLabel="Удалить запись"
+          />
+        </Sheet>
+      )}
     </section>
+  );
+}
+
+function PresetPicker({ onClose, onPick, onManage }: { onClose: () => void; onPick: (preset: Preset) => void; onManage: () => void }) {
+  const [presets, setPresets] = useState<Preset[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.presets().then((result) => setPresets(result.presets), (reason) => setError(messageOf(reason, "Не удалось загрузить пресеты")));
+  }, []);
+
+  const needle = query.trim().toLowerCase();
+  const shown = (presets ?? []).filter((preset) => preset.name.toLowerCase().includes(needle));
+
+  return (
+    <Sheet title="Добавить из пресетов" onClose={onClose}>
+      <label className="search-field">
+        <Icon name="search" size={16} />
+        <input className="form-input" placeholder="Поиск пресета" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      {error && <div className="detail-box error">{error}</div>}
+      {presets === null && !error && <div className="item-meta">Загрузка…</div>}
+      {presets?.length === 0 && (
+        <div className="empty-inline">
+          <div className="item-meta">Пресетов пока нет.</div>
+          <button type="button" className="btn-outline" onClick={onManage}>Создать пресет</button>
+        </div>
+      )}
+      <div className="card-list">
+        {shown.map((preset) => (
+          <button key={preset.id} type="button" className="item-card tappable" onClick={() => onPick(preset)}>
+            <div>
+              <div className="item-name">{iconFor(preset.name, preset.entry_type)} {preset.name}</div>
+              <div className="item-meta">
+                {preset.amount_text ? `${preset.amount_text} • ` : ""}
+                {ru(preset.calories)} HP • Б {ru(preset.protein, 1)} · Ж {ru(preset.fat, 1)} · У {ru(preset.carbs, 1)} · Кл {ru(preset.fiber, 1)}
+              </div>
+            </div>
+            <span className="item-chevron"><Icon name="plus" size={16} /></span>
+          </button>
+        ))}
+        {presets && presets.length > 0 && shown.length === 0 && <div className="item-meta">Ничего не найдено</div>}
+      </div>
+    </Sheet>
   );
 }

@@ -1,5 +1,6 @@
 export type EntryType = "food" | "drink";
-export type Tab = "journal" | "import" | "analytics" | "weight" | "presets";
+export type Tab = "journal" | "presets" | "analytics" | "weight" | "settings";
+export type SettingsSection = "goals" | "import" | "backup" | "account" | "dev";
 
 export type AuthState = { enabled: boolean; authenticated: boolean };
 
@@ -102,6 +103,8 @@ export type Preset = {
 };
 
 export type PresetDraft = Omit<Preset, "id">;
+
+export type EntryDraft = Omit<Entry, "id" | "recorded_at" | "consumed_date"> & { recorded_at: string; consumed_date: string };
 
 export type SyncLog = {
   id: number;

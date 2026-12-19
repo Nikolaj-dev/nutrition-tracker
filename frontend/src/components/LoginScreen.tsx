@@ -48,7 +48,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
           required
         />
         {error && <div className="detail-box error">{error}</div>}
-        <button type="submit" className="btn-sm wide" disabled={busy || !username || !password}>
+        <button type="submit" className="btn-primary wide" disabled={busy || !username || !password}>
           {busy ? "Вхожу…" : "Войти"}
         </button>
       </form>

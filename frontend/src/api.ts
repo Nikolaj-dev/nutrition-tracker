@@ -1,4 +1,4 @@
-import type { AuthState, Dashboard, Entry, History, ImportResult, Month, Preset, PresetDraft, Settings, SyncAction, SyncStatus, Weight } from "./types";
+import type { AuthState, Dashboard, Entry, EntryDraft, History, ImportResult, Month, Preset, PresetDraft, Settings, SyncAction, SyncStatus, Weight } from "./types";
 
 type ErrorBody = { detail?: unknown };
 
@@ -61,6 +61,8 @@ export const api = {
   settings: () => request<Settings>("/api/settings"),
   patchSettings: (body: Partial<Omit<Settings, "updated_at">>) => request<Settings>("/api/settings", json("PATCH", body)),
   importJson: (text: string) => request<ImportResult>("/api/entries/import", { method: "POST", body: text }),
+  createEntry: (body: EntryDraft) => request<Entry>("/api/entries", json("POST", body)),
+  updateEntry: (id: string, body: EntryDraft) => request<Entry>(`/api/entries/${encodeURIComponent(id)}`, json("PUT", body)),
   deleteEntry: (id: string) => request<void>(`/api/entries/${encodeURIComponent(id)}`, { method: "DELETE" }),
   water: (date: string, delta_ml: number) => request<Dashboard>("/api/water", json("POST", { date, delta_ml })),
   weights: () => request<{ weights: Weight[] }>("/api/weights"),
@@ -68,6 +70,7 @@ export const api = {
   deleteWeight: (date: string) => request<void>(`/api/weights/${date}`, { method: "DELETE" }),
   presets: () => request<{ presets: Preset[] }>("/api/presets"),
   createPreset: (body: PresetDraft) => request<Preset>("/api/presets", json("POST", body)),
+  updatePreset: (id: number, body: PresetDraft) => request<Preset>(`/api/presets/${id}`, json("PUT", body)),
   deletePreset: (id: number) => request<void>(`/api/presets/${id}`, { method: "DELETE" }),
   applyPreset: (id: number, date: string) => request<Entry>(`/api/presets/${id}/apply`, json("POST", { date })),
   backupNow: () => request<SyncAction>("/api/sync/now", { method: "POST" }),

@@ -70,10 +70,10 @@
 * `GET /api/analytics/month?month=YYYY-MM` — ккал по дням месяца для календаря.
 * `GET /api/settings`, `PATCH /api/settings` — цели и нормы.
 * `POST /api/entries/import` — тело запроса: JSON из Блока 5.1 (объект, массив или `{"entries": [...]}`), UTF-8, до 5 МБ, до 500 записей. Валидация целиком: при любой ошибке ничего не пишется, в ответе — номер записи и поле.
-* `POST /api/entries`, `DELETE /api/entries/{id}` — ручное добавление/удаление записи.
+* `POST /api/entries`, `PUT /api/entries/{id}`, `DELETE /api/entries/{id}` — ручное добавление, редактирование (id сохраняется) и удаление записи.
 * `POST /api/water` `{date, delta_ml}` — изменить добавленную воду (не ниже 0), ответ — обновлённый дашборд.
 * `GET /api/weights`, `PUT /api/weights/{date}` `{weight_kg}`, `DELETE /api/weights/{date}`.
-* `GET/POST /api/presets`, `DELETE /api/presets/{id}`, `POST /api/presets/{id}/apply` `{date}` — добавить пресет в журнал выбранного дня.
+* `GET/POST /api/presets`, `PUT/DELETE /api/presets/{id}`, `POST /api/presets/{id}/apply` `{date}` — добавить пресет в журнал выбранного дня.
 * `POST /api/sync/now` — полная пересборка зеркал в резервной БД.
 * `POST /api/sync/restore-all` — полное восстановление основной БД из резервной.
 * `GET /api/sync/status` — последний импорт, последний бэкап, доступность резервной БД, число зеркал и записей, 5 последних операций.

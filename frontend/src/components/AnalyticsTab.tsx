@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import type { Shared } from "../App";
 import { api, messageOf } from "../api";
-import { firstWeekday, monthDays, ru, shiftMonth } from "../format";
-import { ACHIEVEMENTS, balanceColor } from "../game";
+import { dayMonth, dayRange, firstWeekday, monthDays, monthTitle, ru, shiftMonth } from "../format";
+import { ACHIEVEMENTS, balanceColor, calorieZone } from "../game";
 import type { Dashboard, History, Month } from "../types";
+import { BarChart } from "./BarChart";
 
 const DOWS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
 type Props = Shared & { range: 7 | 30; setRange: (range: 7 | 30) => void };
 
-export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setRange }: Props) {
+export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setRange, startAddFood, openSettings }: Props) {
   const [history, setHistory] = useState<History | null>(null);
   const [month, setMonth] = useState<Month | null>(null);
   const [day, setDay] = useState<Dashboard | null>(null);
@@ -28,83 +29,108 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
   }, [date]);
 
   const kcal = history?.target ?? day?.targets.daily_calorie_target ?? 0;
+  const kcalMin = history?.calorie_corridor_min ?? day?.targets.calorie_corridor_min ?? 0;
   const points = history?.points ?? [];
-  const maxVal = Math.max(2600, kcal, ...points.map((point) => point.calories));
-  const maxWater = Math.max(history?.water_target_ml ?? 0, ...points.map((point) => point.liquid_ml), 1);
   const byDay = new Map((month?.days ?? []).map((item) => [item.date, item]));
   const streak = day?.streak ?? 0;
-  const trackWidth = range === 30 ? `${30 * 32}px` : "100%";
+  const span = points.length ? dayRange(points[0].date, points[points.length - 1].date) : "";
+
+  const rangeSwitch = (
+    <div className="seg-row">
+      {([7, 30] as const).map((value) => (
+        <button key={value} type="button" className={`seg-btn${range === value ? " active" : ""}`} onClick={() => setRange(value)}>
+          {value} дней
+        </button>
+      ))}
+    </div>
+  );
+
+  if (history && history.logged_days === 0) {
+    return (
+      <section>
+        <div className="section-head"><h2 className="section-title">Аналитика HP и баланс</h2></div>
+        {error && <div className="detail-box error">{error}</div>}
+        {rangeSwitch}
+        <div className="empty-state">
+          <div className="empty-ico">📜</div>
+          <div className="empty-title">За {range} дней записей пока нет</div>
+          <div className="empty-text">Добавьте приём пищи или загрузите JSON — здесь появятся графики HP, гидратации и баланс по дням.</div>
+          <button type="button" className="btn-primary wide" onClick={startAddFood}>Добавить первый приём пищи</button>
+          <button type="button" className="btn-sm wide" onClick={() => openSettings("import")}>Загрузить JSON</button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section>
       <div className="section-head"><h2 className="section-title">Аналитика HP и баланс</h2></div>
       {error && <div className="detail-box error">{error}</div>}
-
-      <div className="seg-row">
-        {([7, 30] as const).map((value) => (
-          <button key={value} type="button" className={`seg-btn${range === value ? " active" : ""}`} onClick={() => setRange(value)}>
-            {value} дней
-          </button>
-        ))}
-      </div>
+      {rangeSwitch}
 
       <div className="stats-grid">
-        <Stat label={`Среднее HP (${range}д)`} value={history ? ru(history.average_calories) : "—"} />
-        <Stat label="Дней в норме" value={history ? `${history.norm_days} / ${range}` : "—"} />
-        <Stat label="Погрешность дня" value={day ? `±${ru(day.calories_dev)}` : "—"} />
-        <Stat label="Накоплено ±" value={history ? `±${ru(history.cumulative_dev)}` : "—"} />
+        <Stat label={`Среднее HP (${range} д)`} value={history ? ru(history.average_calories) : "—"} hint="по дням с записями" />
+        <Stat
+          label="Дней в норме"
+          value={history ? `${history.norm_days} / ${range}` : "—"}
+          hint={`HP в коридоре ${ru(kcalMin)}–${ru(kcal)}`}
+        />
+        <Stat label="Погрешность дня" value={day ? `±${ru(day.calories_dev)}` : "—"} hint={`сумма ± за ${dayMonth(date)}`} />
+        <Stat label="Накопленная погрешность" value={history ? `±${ru(history.cumulative_dev)}` : "—"} hint={`сумма ± за ${range} д`} />
         <Stat
           label="Накопленный дефицит"
           value={history ? `${ru(history.cumulative_deficit_kcal)} · ${ru(history.fat_equivalent_kg, 2)} кг` : "—"}
+          hint="лимит минус факт · в жире"
         />
-        <Stat label="Дней в зелёной зоне" value={history ? `${ru(history.green_days_percent)}%` : "—"} />
+        <Stat
+          label="Дней в зелёной зоне"
+          value={history ? `${ru(history.green_days_percent)}%` : "—"}
+          hint={`HP не выше ${ru(kcal)}, из дней с записями`}
+        />
       </div>
 
       <div className="chart-box">
-        <div className="bars-scroll">
-          <div className="bars-track" style={{ width: trackWidth }}>
-            <div className="goal-line" style={{ bottom: `${(kcal / maxVal) * 100}%` }} />
-            {points.map((point) => (
-              <button
-                key={point.date}
-                type="button"
-                className={`bar-col ${point.date === date ? "active" : "dimmed"}`}
-                onClick={() => setDate(point.date)}
-              >
-                <div className="bar-val">{ru(point.calories)}</div>
-                <div className="bar-rect" style={{ height: `${Math.max(4, (point.calories / maxVal) * 100)}%`, background: balanceColor(point.calories, kcal) }} />
-                <div className="bar-lbl">{point.date.slice(8)}</div>
-              </button>
-            ))}
-          </div>
+        <div className="chart-head">
+          <span className="cal-title">HP по дням</span>
+          <span className="chart-range">{span}</span>
         </div>
+        <div className="chart-legend">
+          <span className="legend-dash gold" /> лимит {ru(kcal)} HP
+        </div>
+        <BarChart
+          bars={points.map((point) => ({ key: point.date, value: point.calories, color: balanceColor(point.calories, kcal) }))}
+          activeKey={date}
+          limit={kcal}
+          lineColor="rgba(217, 178, 111, 0.7)"
+          height={150}
+          formatValue={(value) => ru(value)}
+          onSelect={setDate}
+        />
       </div>
 
       <div className="chart-box">
-        <div className="cal-title" style={{ marginBottom: 6 }}>💧 Гидратация, мл</div>
-        <div className="bars-scroll">
-          <div className="bars-track" style={{ width: trackWidth, height: 110 }}>
-            {history && <div className="goal-line" style={{ bottom: `${(history.water_target_ml / maxWater) * 100}%`, borderTopColor: "rgba(74,163,255,0.7)" }} />}
-            {points.map((point) => (
-              <button
-                key={point.date}
-                type="button"
-                className={`bar-col ${point.date === date ? "active" : "dimmed"}`}
-                onClick={() => setDate(point.date)}
-              >
-                <div className="bar-val">{point.liquid_ml ? ru(point.liquid_ml) : ""}</div>
-                <div className="bar-rect" style={{ height: `${Math.max(4, (point.liquid_ml / maxWater) * 100)}%`, background: "var(--water)" }} />
-                <div className="bar-lbl">{point.date.slice(8)}</div>
-              </button>
-            ))}
-          </div>
+        <div className="chart-head">
+          <span className="cal-title">💧 Гидратация, мл</span>
+          <span className="chart-range">{span}</span>
         </div>
+        <div className="chart-legend">
+          <span className="legend-dash water" /> норма {ru(history?.water_target_ml ?? 0)} мл
+        </div>
+        <BarChart
+          bars={points.map((point) => ({ key: point.date, value: point.liquid_ml, color: "var(--water)" }))}
+          activeKey={date}
+          limit={history?.water_target_ml ?? 0}
+          lineColor="rgba(74, 163, 255, 0.75)"
+          height={110}
+          formatValue={(value) => ru(value)}
+          onSelect={setDate}
+        />
       </div>
 
       <div className="cal-box">
         <div className="cal-head">
           <button type="button" className="date-btn" onClick={() => setCalMonth(shiftMonth(calMonth, -1))}>‹</button>
-          <div className="cal-title">{calMonth}</div>
+          <div className="cal-title">{monthTitle(calMonth)}</div>
           <button type="button" className="date-btn" onClick={() => setCalMonth(shiftMonth(calMonth, 1))}>›</button>
         </div>
         <div className="cal-grid">
@@ -112,25 +138,36 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
           {Array.from({ length: firstWeekday(calMonth) }, (_, index) => <div key={`e${index}`} className="cal-cell empty" />)}
           {monthDays(calMonth).map((key) => {
             const info = byDay.get(key);
-            const classes = ["cal-cell", key === date ? "selected" : "", info?.in_norm ? "norm" : ""].filter(Boolean).join(" ");
+            const zone = info && info.calories ? calorieZone(info.calories, kcalMin, kcal) : "none";
             return (
-              <div key={key} className={classes} onClick={() => setDate(key)}>
+              <button key={key} type="button" className={`cal-cell zone-${zone}${key === date ? " selected" : ""}`} onClick={() => setDate(key)}>
                 <span>{Number(key.slice(8))}</span>
                 <span className="cal-sub">{info && info.calories ? `${Math.round(info.calories / 100) / 10}k` : "—"}</span>
-              </div>
+              </button>
             );
           })}
+        </div>
+        <div className="cal-legend">
+          <span><i className="zone-dot under" />недобор</span>
+          <span><i className="zone-dot norm" />норма</span>
+          <span><i className="zone-dot over" />перебор</span>
         </div>
       </div>
 
       {day && (
-        <div className="detail-box">
-          <b>День {day.date}</b> (факт / норма):
-          <br />
-          HP: <b>{ru(day.eaten_calories)} / {ru(day.targets.daily_calorie_target)}</b> (±{ru(day.calories_dev)}) • Белки:{" "}
-          <b>{ru(day.protein)} / {day.targets.protein_target_g} г</b> • Жиры: <b>{ru(day.fat)} / {day.targets.fat_target_g} г</b> • Углеводы:{" "}
-          <b>{ru(day.carbs)} / {day.targets.carbs_target_g} г</b> • Клетчатка: <b>{ru(day.fiber)} / {day.targets.fiber_target_g} г</b> • Жидкость:{" "}
-          <b>{ru(day.liquid_ml)} / {ru(day.targets.daily_water_target_ml)} мл</b>
+        <div className="day-summary">
+          <div className="day-summary-head">
+            <span className="cal-title">{dayMonth(day.date)}</span>
+            <span className="item-meta">факт / норма</span>
+          </div>
+          <div className="tile-grid">
+            <Tile label="HP" value={`${ru(day.eaten_calories)} / ${ru(day.targets.daily_calorie_target)}`} sub={`±${ru(day.calories_dev)}`} />
+            <Tile label="Белки" value={`${ru(day.protein)} / ${day.targets.protein_target_g}`} sub="г" />
+            <Tile label="Жиры" value={`${ru(day.fat)} / ${day.targets.fat_target_g}`} sub="г" />
+            <Tile label="Углеводы" value={`${ru(day.carbs)} / ${day.targets.carbs_target_g}`} sub="г" />
+            <Tile label="Клетчатка" value={`${ru(day.fiber)} / ${day.targets.fiber_target_g}`} sub="г" />
+            <Tile label="Жидкость" value={`${ru(day.liquid_ml)} / ${ru(day.targets.daily_water_target_ml)}`} sub="мл" />
+          </div>
         </div>
       )}
 
@@ -151,11 +188,23 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
     <div className="stat-card">
       <div className="stat-lbl">{label}</div>
       <div className="stat-val">{value}</div>
+      <div className="stat-hint">{hint}</div>
+    </div>
+  );
+}
+
+function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="tile">
+      <div className="tile-lbl">{label}</div>
+      <div className="tile-val">
+        {value} <span>{sub}</span>
+      </div>
     </div>
   );
 }
