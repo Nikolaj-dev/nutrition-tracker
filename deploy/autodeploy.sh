@@ -25,6 +25,10 @@ echo "Deploying ${deployed:-<none>} -> $target"
 # .env is git-ignored, so the hard reset keeps it.
 git reset --hard --quiet "$target"
 docker compose up -d --build --remove-orphans
+# The Caddyfile is bind-mounted, so compose does not restart Caddy when only that file changes.
+if [[ -n "$(docker compose ps -q caddy 2>/dev/null)" ]]; then
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+fi
 docker image prune -f >/dev/null
 echo "$target" > "$STATE_FILE"
 echo "Deployed $target ($(git log -1 --format=%s))"
