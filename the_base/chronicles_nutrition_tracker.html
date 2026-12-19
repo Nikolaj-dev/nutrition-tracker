@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Хроники выживания — Трекер питания</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #0b0d11;
+      --bg-surface: #13171e;
+      --bg-card: #161b23;
+      --border-bronze: rgba(168, 134, 84, 0.44);
+      --border-subtle: rgba(168, 134, 84, 0.2);
+      --gold: #d9b26f;
+      --gold-dim: #9e7d47;
+      --water: #4aa3ff;
+      --protein: #c94a3d;
+      --fat: #d49b3c;
+      --carb: #4d8f66;
+      --fiber: #55a69b;
+      --text-main: #ece6db;
+      --text-muted: #9b958a;
+      --danger: #c94a3d;
+      --ok: #4d8f66;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      background: var(--bg-deep);
+      color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding-bottom: 76px;
+      overflow-x: hidden;
+    }
+    .app { width: 100%; max-width: 440px; padding: 14px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .tab-pane.chat-active { display: flex; flex-direction: column; height: calc(100vh - 78px); }
+
+    .header {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+      margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle);
+    }
+    .date-nav { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .date-btn {
+      width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border-subtle);
+      background: var(--bg-surface); color: var(--gold); cursor: pointer; font-size: 15px;
+    }
+    .date-line { font-family: 'Cinzel', serif; font-size: 12px; color: var(--gold); cursor: pointer; }
+    .streak-badge {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
+      background: rgba(217, 178, 111, 0.12); border: 1px solid var(--border-subtle); font-size: 11px; color: var(--gold);
+    }
+    .hero-card {
+      min-width: 76px; padding: 6px 8px; border-radius: 10px; background: var(--bg-surface);
+      border: 1px solid var(--border-bronze); text-align: center; cursor: pointer;
+    }
+    .hero-lvl { font-family: 'Cinzel', serif; font-size: 10px; color: var(--gold); }
+    .hero-rank { font-size: 9px; color: var(--text-muted); }
+
+    /* Flat 2D HP Orb + Rune Rings */
+    .core-section {
+      position: relative; display: flex; flex-direction: column; align-items: center;
+      padding: 16px 12px 14px; border-radius: 14px; background: var(--bg-surface);
+      border: 1px solid var(--border-subtle); margin-bottom: 12px;
+    }
+    .orb-wrap { position: relative; width: 196px; height: 196px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+    .rune-ring-outer {
+      position: absolute; inset: 0; border-radius: 50%; border: 1px dashed rgba(217, 178, 111, 0.35);
+      animation: spinCW 44s linear infinite; pointer-events: none;
+    }
+    .rune-ring-inner {
+      position: absolute; inset: 10px; border-radius: 50%; border: 1px dotted rgba(217, 178, 111, 0.22);
+      animation: spinCCW 32s linear infinite; pointer-events: none;
+    }
+    .rune-star { position: absolute; color: var(--gold); font-size: 9px; pointer-events: none; }
+    .rune-star.top { top: -5px; left: 50%; transform: translateX(-50%); }
+    .rune-star.bot { bottom: -5px; left: 50%; transform: translateX(-50%); }
+    @keyframes spinCW { to { transform: rotate(360deg); } }
+    @keyframes spinCCW { to { transform: rotate(-360deg); } }
+
+    .orb-svg { width: 170px; height: 170px; pointer-events: none; }
+    .orb-center {
+      position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      pointer-events: none; text-align: center;
+    }
+    .hp-tag { font-family: 'Cinzel', serif; font-size: 10px; letter-spacing: 0.1em; color: var(--text-muted); }
+    .hp-number { font-family: 'Cinzel', serif; font-size: 32px; font-weight: 700; line-height: 1.05; margin-top: 2px; }
+    .hp-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+    .orb-wrap.heal-flash .orb-svg { animation: healPulse 0.55s ease; }
+    @keyframes healPulse {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+
+    .status-pill {
+      margin-top: 8px; padding: 4px 12px; border-radius: 999px; font-size: 11.5px;
+      background: var(--bg-card); border: 1px solid var(--border-subtle); color: var(--text-main);
+    }
+
+    /* Flat 2D HP Linear Bar with Ghost Catch-up */
+    .hp-linear-wrap { width: 100%; margin-top: 12px; }
+    .hp-linear-head { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted); margin-bottom: 5px; }
+    .hp-linear-track {
+      position: relative; height: 11px; border-radius: 999px; background: rgba(255,255,255,0.08);
+      border: 1px solid var(--border-subtle); overflow: hidden;
+    }
+    .hp-ghost-fill {
+      position: absolute; top: 0; left: 0; height: 100%; width: 0%;
+      background: rgba(217, 178, 111, 0.28); transition: width 0.85s ease;
+    }
+    .hp-main-fill {
+      position: relative; height: 100%; width: 0%; border-radius: 999px; transition: width 0.35s ease;
+    }
+    .hp-corridor-mark {
+      position: absolute; top: 0; bottom: 0; left: 86.36%; width: 13.64%;
+      border-left: 1px dashed rgba(123, 224, 108, 0.65); background: rgba(123, 224, 108, 0.12); pointer-events: none;
+    }
+
+    /* Hydration */
+    .water-box {
+      width: 100%; margin-top: 11px; padding: 10px; border-radius: 10px;
+      background: #101722; border: 1px solid rgba(74, 163, 255, 0.35);
+    }
+    .water-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+    .water-title { font-size: 11.5px; font-weight: 600; color: #9ed0ff; }
+    .water-btns { display: flex; gap: 5px; }
+    .w-btn {
+      padding: 4px 8px; border-radius: 7px; border: 1px solid rgba(74, 163, 255, 0.45);
+      background: rgba(74, 163, 255, 0.14); color: #cfe8ff; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .water-track { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .water-fill { height: 100%; width: 0%; background: var(--water); transition: width 0.3s ease; }
+    .water-status { margin-top: 6px; font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; }
+    .water-status .done { color: #7be06c; font-weight: 600; }
+
+    /* Attributes 2x2 */
+    .attrs-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+    .attr-card { background: var(--bg-card); border: 1px solid var(--border-bronze); border-radius: 10px; padding: 9px 10px; }
+    .attr-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .attr-title { font-family: 'Cinzel', serif; font-size: 10px; color: var(--text-muted); }
+    .attr-badge {
+      width: 15px; height: 15px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700; color: #fff; flex-shrink: 0;
+    }
+    .attr-badge.alert { background: var(--danger); }
+    .attr-badge.ok { background: var(--ok); }
+    .attr-val { font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+    .attr-val span { font-size: 11px; color: var(--text-muted); font-weight: 400; }
+    .attr-bar { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .attr-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+
+    /* Compact Achievements Strip on Main */
+    .ach-strip {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 9px 11px; border-radius: 10px; background: var(--bg-card);
+      border: 1px solid var(--border-subtle); margin-bottom: 12px; cursor: pointer;
+    }
+    .ach-strip-title { font-size: 12px; font-weight: 600; color: var(--gold); }
+    .ach-strip-sub { font-size: 11px; color: var(--text-muted); }
+
+    /* Journal List */
+    .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+    .section-title { font-family: 'Cinzel', serif; font-size: 13.5px; color: var(--gold); }
+    .btn-sm {
+      padding: 5px 9px; border-radius: 7px; border: 1px solid var(--border-bronze);
+      background: var(--bg-surface); color: var(--gold); font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .btn-sm.danger { border-color: rgba(201, 74, 61, 0.5); color: #f09d95; }
+    .card-list { display: flex; flex-direction: column; gap: 7px; }
+    .item-card {
+      background: var(--bg-card); border: 1px solid var(--border-subtle); border-left: 3px solid var(--gold-dim);
+      border-radius: 9px; padding: 9px 11px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .item-name { font-size: 13px; font-weight: 600; }
+    .item-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .dev-tag { color: var(--gold); font-weight: 600; }
+
+    /* Telegram Dark Mode Chat */
+    .tg-header {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+      background: #17212b; border-bottom: 1px solid rgba(255,255,255,0.06); border-radius: 12px 12px 0 0;
+    }
+    .tg-avatar {
+      width: 34px; height: 34px; border-radius: 50%; background: #2b5278;
+      display: flex; align-items: center; justify-content: center; font-size: 16px;
+    }
+    .tg-name { font-size: 13.5px; font-weight: 600; color: #f5f9fc; }
+    .tg-status { font-size: 11px; color: #64b5f6; }
+    .tg-messages {
+      flex: 1; overflow-y: auto; padding: 12px 10px; background: #0e1621;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .msg-row { display: flex; flex-direction: column; max-width: 85%; }
+    .msg-row.user { align-self: flex-end; }
+    .msg-row.bot { align-self: flex-start; }
+    .msg-bubble {
+      padding: 8px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.42;
+      word-break: break-word;
+    }
+    .msg-row.user .msg-bubble { background: #2b5278; color: #fff; border-bottom-right-radius: 3px; }
+    .msg-row.bot .msg-bubble { background: #182533; color: #e8eff5; border-bottom-left-radius: 3px; }
+    .msg-meta { font-size: 10px; color: #7f91a4; margin-top: 2px; align-self: flex-end; }
+    .msg-items { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+    .msg-item-line { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #cfe2f3; }
+    .tg-input-bar {
+      display: flex; align-items: center; gap: 6px; padding: 8px 10px;
+      background: #17212b; border-top: 1px solid rgba(255,255,255,0.06); border-radius: 0 0 12px 12px;
+    }
+    .tg-icon-btn {
+      width: 34px; height: 34px; border-radius: 50%; border: none; background: transparent;
+      color: #7f91a4; font-size: 17px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .tg-input {
+      flex: 1; background: transparent; border: none; outline: none; color: #fff; font-size: 13.5px;
+    }
+    .tg-send-btn {
+      width: 36px; height: 36px; border-radius: 50%; border: none; background: #5288c1;
+      color: #fff; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+
+    /* Analytics & Charts */
+    .seg-row { display: flex; gap: 6px; margin-bottom: 10px; }
+    .seg-btn {
+      flex: 1; padding: 7px; border-radius: 8px; border: 1px solid var(--border-subtle);
+      background: var(--bg-surface); color: var(--text-muted); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .seg-btn.active { border-color: var(--gold); color: var(--gold); background: rgba(217, 178, 111, 0.14); }
+    .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+    .stat-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 10px; }
+    .stat-lbl { font-size: 10.5px; color: var(--text-muted); }
+    .stat-val { font-family: 'Cinzel', serif; font-size: 16px; color: var(--gold); margin-top: 2px; }
+
+    .chart-box {
+      background: var(--bg-surface); border: 1px solid var(--border-bronze); border-radius: 12px;
+      padding: 12px 10px 10px; margin-bottom: 12px;
+    }
+    .bars-scroll { overflow-x: auto; padding-bottom: 4px; }
+    .bars-track {
+      position: relative; display: flex; align-items: flex-end; gap: 5px;
+      height: 150px; min-width: 100%; padding-top: 20px; border-bottom: 1px solid var(--border-subtle);
+    }
+    .goal-line {
+      position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(217, 178, 111, 0.65); pointer-events: none;
+    }
+    .bar-col {
+      flex: 1 0 26px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+      cursor: pointer; border-radius: 6px; padding: 2px; transition: opacity 0.2s, transform 0.2s;
+    }
+    .bar-col.dimmed { opacity: 0.45; }
+    .bar-col.active {
+      opacity: 1; transform: translateY(-3px);
+      outline: 1.5px solid var(--gold); box-shadow: 0 0 12px rgba(217, 178, 111, 0.35); background: rgba(217, 178, 111, 0.08);
+    }
+    .bar-val { font-size: 8.5px; color: var(--text-muted); margin-bottom: 2px; }
+    .bar-rect { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; min-height: 3px; }
+    .bar-lbl { font-size: 9px; color: var(--text-muted); margin-top: 4px; }
+
+    /* Calendar */
+    .cal-box { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 10px; margin-bottom: 12px; }
+    .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .cal-title { font-family: 'Cinzel', serif; font-size: 12.5px; color: var(--gold); }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .cal-dow { text-align: center; font-size: 10px; color: var(--text-muted); padding-bottom: 3px; }
+    .cal-cell {
+      aspect-ratio: 1; border-radius: 7px; border: 1px solid var(--border-subtle);
+      background: var(--bg-surface); color: var(--text-main); font-size: 10.5px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .cal-cell.empty { background: transparent; border-color: transparent; cursor: default; }
+    .cal-cell.selected { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+    .cal-sub { font-size: 8px; color: var(--text-muted); }
+
+    .detail-box { background: var(--bg-surface); border: 1px solid var(--border-bronze); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; line-height: 1.55; }
+
+    /* Achievements */
+    .ach-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
+    .ach-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 10px; }
+    .ach-card.done { border-color: rgba(123, 224, 108, 0.55); }
+    .ach-name { font-size: 12px; font-weight: 600; color: var(--gold); }
+    .ach-desc { font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
+    .ach-state { font-size: 10px; margin-top: 5px; font-weight: 600; color: var(--text-muted); }
+    .ach-card.done .ach-state { color: #7be06c; }
+
+    /* Weight & Presets */
+    .form-row { display: flex; gap: 6px; margin-bottom: 10px; }
+    .form-input {
+      flex: 1; background: var(--bg-surface); border: 1px solid var(--border-bronze);
+      border-radius: 8px; padding: 8px 10px; color: var(--text-main); font-size: 13px; outline: none;
+    }
+    .preset-card {
+      background: var(--bg-card); border: 1px solid var(--border-bronze); border-radius: 10px;
+      padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .plus-btn {
+      width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(123, 224, 108, 0.55);
+      background: rgba(77, 143, 102, 0.18); color: #c7f0be; font-size: 18px; font-weight: 700; cursor: pointer;
+    }
+
+    /* Bottom Nav */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+      width: 100%; max-width: 440px; height: 62px; background: #10141b;
+      border-top: 1px solid var(--border-bronze); display: grid; grid-template-columns: repeat(5, 1fr); z-index: 30;
+    }
+    .nav-btn {
+      background: none; border: none; color: var(--text-muted); font-size: 9.5px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer;
+    }
+    .nav-btn.active { color: var(--gold); }
+    .nav-ico { font-size: 16px; }
+    .toast {
+      position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+      background: #1b222e; border: 1px solid var(--gold); color: var(--text-main);
+      padding: 7px 13px; border-radius: 999px; font-size: 11.5px; z-index: 60; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+  <main class="app">
+    <!-- TAB 1: JOURNAL -->
+    <section id="tab-journal" class="tab-pane active">
+      <header class="header">
+        <div>
+          <div class="date-nav">
+            <button class="date-btn" id="btn-prev-day">‹</button>
+            <div class="date-line" id="date-label"></div>
+            <button class="date-btn" id="btn-next-day">›</button>
+          </div>
+          <div class="streak-badge" id="streak-badge">🔥 СТРИК БАЛАНСА: 0 ДН.</div>
+        </div>
+        <div class="hero-card" id="hero-card">
+          <div class="hero-lvl" id="hero-lvl">LVL 1</div>
+          <div class="hero-rank" id="hero-rank">Путник</div>
+        </div>
+      </header>
+
+      <div class="core-section">
+        <div class="orb-wrap" id="orb-wrap">
+          <div class="rune-ring-outer"><span class="rune-star top">✦</span><span class="rune-star bot">✦</span></div>
+          <div class="rune-ring-inner"></div>
+          <svg class="orb-svg" viewBox="0 0 180 180">
+            <defs>
+              <linearGradient id="hpGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#a82328" />
+                <stop offset="45%" stop-color="#e06a3b" />
+                <stop offset="78%" stop-color="#e5b832" />
+                <stop offset="100%" stop-color="#7be06c" />
+              </linearGradient>
+            </defs>
+            <circle cx="90" cy="90" r="70" fill="#0f1218" stroke="rgba(168,134,84,0.35)" stroke-width="2" />
+            <circle cx="90" cy="90" r="70" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8" />
+            <circle id="orb-arc" cx="90" cy="90" r="70" fill="none" stroke="url(#hpGrad)" stroke-width="8"
+              stroke-linecap="round" transform="rotate(-90 90 90)" stroke-dasharray="439.82" stroke-dashoffset="439.82" />
+          </svg>
+          <div class="orb-center">
+            <div class="hp-tag">ТЕКУЩЕЕ HP</div>
+            <div class="hp-number" id="hp-number">0</div>
+            <div class="hp-sub" id="hp-sub">из 2 200 HP</div>
+          </div>
+        </div>
+
+        <div class="status-pill" id="status-pill">Коридор нормы: 1 900 – 2 200 HP</div>
+
+        <div class="hp-linear-wrap">
+          <div class="hp-linear-head">
+            <span>0 HP</span>
+            <span id="hp-dev-text">±0 HP</span>
+            <span>2 200 HP</span>
+          </div>
+          <div class="hp-linear-track">
+            <div class="hp-ghost-fill" id="hp-ghost-fill"></div>
+            <div class="hp-main-fill" id="hp-main-fill"></div>
+            <div class="hp-corridor-mark" title="Норма: 1900–2200 HP"></div>
+          </div>
+        </div>
+
+        <div class="water-box">
+          <div class="water-top">
+            <div class="water-title">💧 Гидратация: <span id="water-val">0 / 2 100 мл</span></div>
+            <div class="water-btns">
+              <button class="w-btn" id="btn-water-minus">-300</button>
+              <button class="w-btn" id="btn-water-plus">+300 мл</button>
+            </div>
+          </div>
+          <div class="water-track"><div class="water-fill" id="water-fill"></div></div>
+          <div class="water-status" id="water-status"></div>
+        </div>
+      </div>
+
+      <div class="attrs-grid" id="attrs-grid"></div>
+
+      <div class="ach-strip" id="ach-strip">
+        <div>
+          <div class="ach-strip-title">🏆 Ачивки баланса (1–4 дня)</div>
+          <div class="ach-strip-sub" id="ach-strip-sub">Норма: 1 900 – 2 200 HP</div>
+        </div>
+        <span style="color:var(--gold);font-size:12px;">Открыть ›</span>
+      </div>
+
+      <div class="section-head">
+        <h2 class="section-title">Провизия дня</h2>
+        <button class="btn-sm" id="btn-go-chat">+ В чат</button>
+      </div>
+      <div class="card-list" id="journal-list"></div>
+    </section>
+
+    <!-- TAB 2: CHAT -->
+    <section id="tab-chat" class="tab-pane">
+      <div class="tg-header">
+        <div class="tg-avatar">🧪</div>
+        <div>
+          <div class="tg-name">Ассистент питания</div>
+          <div class="tg-status" id="tg-status">в сети</div>
+        </div>
+      </div>
+      <div class="tg-messages" id="tg-messages"></div>
+      <div class="tg-input-bar">
+        <label class="tg-icon-btn" title="Фото блюда">
+          📎<input type="file" accept="image/*" id="tg-photo-input" style="display:none" />
+        </label>
+        <input class="tg-input" id="tg-input" placeholder="Сообщение или голос..." />
+        <button class="tg-send-btn" id="tg-action-btn" title="Голос / Отправить">🎤</button>
+      </div>
+    </section>
+
+    <!-- TAB 3: ANALYTICS -->
+    <section id="tab-analytics" class="tab-pane">
+      <div class="section-head"><h2 class="section-title">Аналитика HP и баланс</h2></div>
+      <div class="seg-row">
+        <button class="seg-btn active" data-range="7" id="btn-range-7">7 дней</button>
+        <button class="seg-btn" data-range="30" id="btn-range-30">30 дней</button>
+      </div>
+      <div class="stats-grid" id="stats-grid"></div>
+      <div class="chart-box">
+        <div class="bars-scroll" id="bars-scroll">
+          <div class="bars-track" id="bars-track"></div>
+        </div>
+      </div>
+      <div class="cal-box">
+        <div class="cal-head">
+          <button class="date-btn" id="cal-prev">‹</button>
+          <div class="cal-title" id="cal-title"></div>
+          <button class="date-btn" id="cal-next">›</button>
+        </div>
+        <div class="cal-grid" id="cal-grid"></div>
+      </div>
+      <div class="detail-box" id="day-detail"></div>
+      <div class="section-head"><h2 class="section-title">Ачивки баланса</h2></div>
+      <div class="ach-grid" id="ach-grid"></div>
+    </section>
+
+    <!-- TAB 4: WEIGHT -->
+    <section id="tab-weight" class="tab-pane">
+      <div class="section-head"><h2 class="section-title">Трекинг веса</h2></div>
+      <div class="form-row">
+        <input type="date" id="weight-date" class="form-input" />
+        <input type="number" step="0.1" id="weight-val" class="form-input" placeholder="кг (напр. 94.5)" />
+        <button class="btn-sm" id="btn-save-weight">Записать</button>
+      </div>
+      <div class="seg-row">
+        <button class="seg-btn active" id="btn-wmode-cal">Календарный</button>
+        <button class="seg-btn" id="btn-wmode-dyn">Динамика</button>
+      </div>
+      <div class="chart-box" id="weight-chart-box"></div>
+      <div class="cal-box">
+        <div class="cal-title" style="margin-bottom:8px;">Календарь замеров</div>
+        <div class="cal-grid" id="weight-cal-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: PRESETS -->
+    <section id="tab-presets" class="tab-pane">
+      <div class="section-head"><h2 class="section-title">Быстрые пресеты</h2></div>
+      <div class="form-row">
+        <input type="text" id="preset-name" class="form-input" placeholder="Название (напр. Кофе + молоко + 2 сахара)" />
+        <input type="number" id="preset-hp" class="form-input" style="max-width:84px;" placeholder="HP" />
+        <button class="btn-sm" id="btn-add-preset">Сохранить</button>
+      </div>
+      <div class="card-list" id="presets-list"></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="journal"><span class="nav-ico">📜</span><span>Журнал</span></button>
+    <button class="nav-btn" data-tab="chat"><span class="nav-ico">💬</span><span>Чат-ввод</span></button>
+    <button class="nav-btn" data-tab="analytics"><span class="nav-ico">📊</span><span>Аналитика</span></button>
+    <button class="nav-btn" data-tab="weight"><span class="nav-ico">⚖️</span><span>Вес</span></button>
+    <button class="nav-btn" data-tab="presets"><span class="nav-ico">⚡</span><span>Пресеты</span></button>
+  </nav>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const STORAGE_KEY = 'df_nutrition_tz_v1';
+      const GOALS = { kcalMin: 1900, kcalMax: 2200, kcal: 2200, p: 130, f: 65, c: 210, fiber: 30, water: 2100 };
+      const ICON_CACHE = {
+        'кофе': '☕', 'молоко': '🥛', 'сахар': '🧊', 'тилапия': '🐟', 'рис': '🍚', 'том ям': '🍲', 'яйц': '🥚'
+      };
+
+      const todayStr = () => new Date().toISOString().slice(0, 10);
+      const addDays = (key, delta) => {
+        const [y, m, d] = key.split('-').map(Number);
+        return new Date(y, m - 1, d + delta).toISOString().slice(0, 10);
+      };
+
+      const seedState = () => {
+        const t = todayStr();
+        const logs = {};
+        const weights = {};
+        const water = {};
+        for (let i = 29; i >= 0; i--) {
+          const k = addDays(t, -i);
+          const hp = i === 0 ? 1480 : (i % 5 === 0 ? 2410 : 1960 + ((i * 37) % 220));
+          const ratio = hp / 2200;
+          logs[k] = [{
+            id: 'seed_' + k,
+            name: i === 0 ? 'Овсянка и филе тилапии' : 'Рацион дня',
+            hp,
+            dev: i === 0 ? 140 : (hp > 2200 ? 240 : 120),
+            p: Math.round(130 * ratio),
+            f: Math.round(65 * ratio),
+            c: Math.round(210 * ratio),
+            fiber: Math.round(30 * ratio),
+            icon: '🍲'
+          }];
+          water[k] = i === 0 ? 2100 : (i % 2 === 0 ? 2100 : 1500);
+        }
+        weights[addDays(t, -10)] = 95.0;
+        weights[addDays(t, -6)] = 94.6;
+        weights[addDays(t, -3)] = 94.4;
+        weights[t] = 94.1;
+        return {
+          selectedDate: t,
+          calMonth: t.slice(0, 7),
+          chartRange: 7,
+          weightMode: 'cal',
+          logs,
+          water,
+          weights,
+          presets: [
+            { id: 'pr1', name: 'Кофе со 100 мл молока и 2 кубиками сахара', hp: 110, p: 4, f: 4, c: 14, fiber: 0, waterDelta: 30, icon: '☕' },
+            { id: 'pr2', name: 'Филе тилапии 200г + рис 150г', hp: 535, p: 52, f: 14, c: 46, fiber: 1, waterDelta: 0, icon: '🐟' }
+          ],
+          chat: [
+            { role: 'bot', time: '09:00', text: 'Готов принять еду, фото или напиток. Норма баланса: 1 900 – 2 200 HP.', items: [] }
+          ]
+        };
+      };
+
+      let state = (() => {
+        try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || seedState(); }
+        catch { return seedState(); }
+      })();
+
+      const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} };
+      const toast = (msg) => {
+        const el = document.getElementById('toast');
+        el.textContent = msg; el.classList.add('show');
+        clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+      };
+
+      const dayTotals = (key) => {
+        const arr = state.logs[key] || [];
+        return arr.reduce((acc, it) => ({
+          hp: acc.hp + (it.hp || 0),
+          dev: acc.dev + (it.dev || 0),
+          p: acc.p + (it.p || 0),
+          f: acc.f + (it.f || 0),
+          c: acc.c + (it.c || 0),
+          fiber: acc.fiber + (it.fiber || 0)
+        }), { hp: 0, dev: 0, p: 0, f: 0, c: 0, fiber: 0 });
+      };
+
+      const isBalanced = (t) => t.hp >= GOALS.kcalMin && t.hp <= GOALS.kcalMax;
+
+      const calcStreak = () => {
+        let s = 0, cur = state.selectedDate;
+        for (let i = 0; i < 60; i++) {
+          if (isBalanced(dayTotals(cur))) { s++; cur = addDays(cur, -1); }
+          else break;
+        }
+        return s;
+      };
+
+      const hpColor = (pct) => {
+        if (pct < 0.45) return '#c94a3d';
+        if (pct < 0.75) return '#e06a3b';
+        if (pct < 0.92) return '#e5b832';
+        return '#7be06c';
+      };
+
+      function renderJournal() {
+        const key = state.selectedDate;
+        const t = dayTotals(key);
+        const w = state.water[key] || 0;
+        const streak = calcStreak();
+
+        document.getElementById('date-label').textContent = key === todayStr() ? `СЕГОДНЯ • ${key}` : key;
+        document.getElementById('streak-badge').textContent = `🔥 СТРИК БАЛАНСА: ${streak} ДН.`;
+        document.getElementById('hero-lvl').textContent = `LVL ${Math.max(1, Math.floor(streak / 2) + 1)}`;
+        document.getElementById('hero-rank').textContent = streak >= 4 ? 'Хранитель' : 'Путник';
+
+        const pct = Math.min(1.15, t.hp / GOALS.kcal);
+        const circ = 2 * Math.PI * 70;
+        const arc = document.getElementById('orb-arc');
+        arc.style.strokeDashoffset = String(circ * (1 - Math.min(1, pct)));
+
+        const numEl = document.getElementById('hp-number');
+        numEl.textContent = Math.round(t.hp).toLocaleString('ru-RU');
+        numEl.style.color = hpColor(pct);
+        document.getElementById('hp-sub').textContent = `из ${GOALS.kcal.toLocaleString('ru-RU')} HP`;
+        document.getElementById('hp-dev-text').textContent = `±${Math.round(t.dev)} HP`;
+
+        const pill = document.getElementById('status-pill');
+        if (t.hp > GOALS.kcalMax) pill.textContent = `Перебор: +${Math.round(t.hp - GOALS.kcalMax)} HP (выше 2 200)`;
+        else if (t.hp >= GOALS.kcalMin) pill.textContent = '✨ Баланс в норме (1 900 – 2 200 HP)';
+        else pill.textContent = `До нормы: ${Math.round(GOALS.kcalMin - t.hp)} HP`;
+
+        const mainFill = document.getElementById('hp-main-fill');
+        const ghostFill = document.getElementById('hp-ghost-fill');
+        mainFill.style.width = `${Math.min(100, (t.hp / GOALS.kcal) * 100)}%`;
+        mainFill.style.background = hpColor(pct);
+        requestAnimationFrame(() => { ghostFill.style.width = mainFill.style.width; });
+
+        document.getElementById('water-val').textContent = `${w.toLocaleString('ru-RU')} / ${GOALS.water.toLocaleString('ru-RU')} мл`;
+        document.getElementById('water-fill').style.width = `${Math.min(100, (w / GOALS.water) * 100)}%`;
+        const wStatus = document.getElementById('water-status');
+        wStatus.innerHTML = w >= GOALS.water
+          ? `<span class="done">✓ Цель выполнена!</span><span>${Math.round((w / GOALS.water) * 100)}%</span>`
+          : `<span>Осталось: ${(GOALS.water - w).toLocaleString('ru-RU')} мл</span><span>${Math.round((w / GOALS.water) * 100)}%</span>`;
+
+        const attrs = [
+          { label: 'БЕЛОК', val: t.p, goal: GOALS.p, color: 'var(--protein)' },
+          { label: 'ЖИР', val: t.f, goal: GOALS.f, color: 'var(--fat)' },
+          { label: 'УГЛЕВОДЫ', val: t.c, goal: GOALS.c, color: 'var(--carb)' },
+          { label: 'КЛЕТЧАТКА', val: t.fiber, goal: GOALS.fiber, color: 'var(--fiber)' }
+        ];
+        document.getElementById('attrs-grid').innerHTML = attrs.map(a => {
+          const ok = a.val >= a.goal;
+          return `
+            <div class="attr-card">
+              <div class="attr-head">
+                <span class="attr-title">${a.label}</span>
+                <span class="attr-badge ${ok ? 'ok' : 'alert'}">${ok ? '✓' : '!'}</span>
+              </div>
+              <div class="attr-val">${Math.round(a.val)} <span>/ ${a.goal}г</span></div>
+              <div class="attr-bar"><div class="attr-fill" style="width:${Math.min(100, (a.val / a.goal) * 100)}%;background:${a.color};"></div></div>
+            </div>
+          `;
+        }).join('');
+
+        const doneCount = [1, 2, 3, 4].filter(d => streak >= d).length;
+        document.getElementById('ach-strip-sub').textContent = `Открыто ${doneCount} из 4 • Стрик: ${streak} дн.`;
+
+        const list = state.logs[key] || [];
+        document.getElementById('journal-list').innerHTML = list.length ? list.map(it => `
+          <div class="item-card">
+            <div>
+              <div class="item-name">${it.icon || '🍽️'} ${it.name}</div>
+              <div class="item-meta">${it.hp} HP <span class="dev-tag">(±${it.dev || 0})</span> • Б:${it.p} Ж:${it.f} У:${it.c} Кл:${it.fiber}</div>
+            </div>
+            <button class="btn-sm danger" data-del="${it.id}">✕</button>
+          </div>
+        `).join('') : '<div class="item-card"><div class="item-meta">Записей за этот день нет</div></div>';
+
+        document.querySelectorAll('#journal-list [data-del]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.logs[key] = (state.logs[key] || []).filter(x => x.id !== btn.dataset.del);
+            save(); renderJournal(); toast('Запись удалена');
+          });
+        });
+      }
+
+      function renderChat() {
+        const box = document.getElementById('tg-messages');
+        box.innerHTML = state.chat.map(m => `
+          <div class="msg-row ${m.role}">
+            <div class="msg-bubble">
+              <div>${m.text}</div>
+              ${(m.items || []).length ? `<div class="msg-items">${m.items.map(it => `<div class="msg-item-line"><span>${it.icon}</span><span>${it.name}: ${it.hp} HP (±${it.dev})</span></div>`).join('')}</div>` : ''}
+            </div>
+            <div class="msg-meta">${m.time} ${m.role === 'user' ? '✓✓' : ''}</div>
+          </div>
+        `).join('');
+        box.scrollTop = box.scrollHeight;
+      }
+
+      function sendChatMessage(text, hasPhoto = false) {
+        const clean = (text || '').trim();
+        if (!clean && !hasPhoto) return;
+        const time = new Date().toTimeString().slice(0, 5);
+        state.chat.push({ role: 'user', time, text: hasPhoto ? `📷 ${clean || 'Фото блюда'}` : clean, items: [] });
+
+        const lower = clean.toLowerCase();
+        const isDrink = lower.includes('кофе') || lower.includes('чай');
+        const hp = isDrink ? 110 : (hasPhoto ? 420 : 340);
+        const dev = hasPhoto ? 95 : (isDrink ? 15 : 55);
+        const tokens = lower.split(/[\s,]+/).filter(Boolean);
+        const items = (isDrink ? ['кофе', 'молоко', 'сахар'] : [clean || 'Блюдо']).map(part => {
+          const hit = Object.keys(ICON_CACHE).find(k => part.includes(k));
+          return { name: part, hp: Math.round(hp / (isDrink ? 3 : 1)), dev: Math.round(dev / (isDrink ? 3 : 1)), icon: hit ? ICON_CACHE[hit] : '✦' };
+        });
+
+        const key = state.selectedDate;
+        if (!state.logs[key]) state.logs[key] = [];
+        state.logs[key].push({
+          id: 'c_' + Date.now(), name: clean || 'Блюдо по фото', hp, dev,
+          p: isDrink ? 4 : 26, f: isDrink ? 4 : 11, c: isDrink ? 14 : 32, fiber: isDrink ? 0 : 4,
+          icon: items[0].icon
+        });
+        if (isDrink) state.water[key] = Math.max(0, (state.water[key] || 0) + 30);
+
+        state.chat.push({
+          role: 'bot', time,
+          text: `Добавлено: ${hp} HP (±${dev})${isDrink ? ' • Гидратация: +30 мл (с поправкой на сахар/кофеин)' : ''}.`,
+          items
+        });
+        save(); renderChat(); renderJournal();
+        document.getElementById('orb-wrap').classList.remove('heal-flash');
+        void document.getElementById('orb-wrap').offsetWidth;
+        document.getElementById('orb-wrap').classList.add('heal-flash');
+      }
+
+      function renderAnalytics() {
+        const range = state.chartRange || 7;
+        const tKey = todayStr();
+        const keys = [];
+        for (let i = range - 1; i >= 0; i--) keys.push(addDays(tKey, -i));
+
+        const totals = keys.map(k => ({ k, ...dayTotals(k) }));
+        const avgHp = Math.round(totals.reduce((s, x) => s + x.hp, 0) / totals.length);
+        const okDays = totals.filter(isBalanced).length;
+        const devSum = Math.round(totals.reduce((s, x) => s + x.dev, 0));
+
+        document.getElementById('stats-grid').innerHTML = `
+          <div class="stat-card"><div class="stat-lbl">Среднее HP (${range}д)</div><div class="stat-val">${avgHp}</div></div>
+          <div class="stat-card"><div class="stat-lbl">Дней в норме</div><div class="stat-val">${okDays} / ${range}</div></div>
+          <div class="stat-card"><div class="stat-lbl">Погрешность дня</div><div class="stat-val">±${Math.round(dayTotals(state.selectedDate).dev)}</div></div>
+          <div class="stat-card"><div class="stat-lbl">Накопленно ±</div><div class="stat-val">±${devSum}</div></div>
+        `;
+
+        const maxVal = Math.max(2600, ...totals.map(x => x.hp));
+        const goalPct = (GOALS.kcal / maxVal) * 100;
+        const track = document.getElementById('bars-track');
+        track.style.width = range === 30 ? `${30 * 32}px` : '100%';
+        track.innerHTML = `<div class="goal-line" style="bottom:${goalPct}%"></div>` + totals.map(x => {
+          const active = x.k === state.selectedDate;
+          const h = Math.max(4, (x.hp / maxVal) * 100);
+          return `
+            <div class="bar-col ${active ? 'active' : 'dimmed'}" data-day="${x.k}">
+              <div class="bar-val">${Math.round(x.hp)}</div>
+              <div class="bar-rect" style="height:${h}%;background:${hpColor(x.hp / GOALS.kcal)};"></div>
+              <div class="bar-lbl">${x.k.slice(8)}</div>
+            </div>
+          `;
+        }).join('');
+
+        track.querySelectorAll('.bar-col').forEach(col => {
+          col.addEventListener('click', () => {
+            state.selectedDate = col.dataset.day;
+            save(); renderAnalytics(); renderJournal();
+          });
+        });
+
+        renderCalendar();
+        renderDetail();
+        renderAchievements();
+      }
+
+      function renderCalendar() {
+        const [y, m] = state.calMonth.split('-').map(Number);
+        document.getElementById('cal-title').textContent = `${y}-${String(m).padStart(2, '0')}`;
+        const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+        const daysInMonth = new Date(y, m, 0).getDate();
+        const dows = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+        let html = dows.map(d => `<div class="cal-dow">${d}</div>`).join('');
+        for (let i = 0; i < firstDow; i++) html += '<div class="cal-cell empty"></div>';
+        for (let d = 1; d <= daysInMonth; d++) {
+          const key = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const tot = dayTotals(key);
+          const sel = key === state.selectedDate ? 'selected' : '';
+          html += `<div class="cal-cell ${sel}" data-cday="${key}"><span>${d}</span><span class="cal-sub">${tot.hp ? Math.round(tot.hp / 100) / 10 + 'k' : '—'}</span></div>`;
+        }
+        const grid = document.getElementById('cal-grid');
+        grid.innerHTML = html;
+        grid.querySelectorAll('[data-cday]').forEach(el => {
+          el.addEventListener('click', () => {
+            state.selectedDate = el.dataset.cday;
+            save(); renderAnalytics(); renderJournal();
+          });
+        });
+      }
+
+      function renderDetail() {
+        const k = state.selectedDate;
+        const t = dayTotals(k);
+        document.getElementById('day-detail').innerHTML = `
+          <b>День ${k}</b> (факт / норма):<br>
+          HP: <b>${Math.round(t.hp)} / ${GOALS.kcal}</b> (±${Math.round(t.dev)}) •
+          Белки: <b>${Math.round(t.p)} / ${GOALS.p} г</b> •
+          Жиры: <b>${Math.round(t.f)} / ${GOALS.f} г</b> •
+          Углеводы: <b>${Math.round(t.c)} / ${GOALS.c} г</b> •
+          Клетчатка: <b>${Math.round(t.fiber)} / ${GOALS.fiber} г</b>
+        `;
+      }
+
+      function renderAchievements() {
+        const streak = calcStreak();
+        const items = [
+          { n: 1, title: 'День 1: Первый баланс', desc: '1 день в коридоре 1 900–2 200 HP' },
+          { n: 2, title: 'День 2: Двойной дозор', desc: '2 дня подряд в норме' },
+          { n: 3, title: 'День 3: Ритм хроник', desc: '3 дня подряд в норме' },
+          { n: 4, title: 'День 4: Железный баланс', desc: '4 дня подряд в норме' }
+        ];
+        document.getElementById('ach-grid').innerHTML = items.map(a => {
+          const done = streak >= a.n;
+          return `<div class="ach-card ${done ? 'done' : ''}"><div class="ach-name">${a.title}</div><div class="ach-desc">${a.desc}</div><div class="ach-state">${done ? '✓ Выполнено' : 'В процессе'}</div></div>`;
+        }).join('');
+      }
+
+      function renderWeight() {
+        const entries = Object.entries(state.weights).sort((a, b) => a[0].localeCompare(b[0]));
+        const box = document.getElementById('weight-chart-box');
+        if (!entries.length) {
+          box.innerHTML = '<div class="item-meta">Замеров веса пока нет</div>';
+        } else {
+          const vals = entries.map(e => e[1]);
+          const min = Math.min(...vals) - 0.5, max = Math.max(...vals) + 0.5;
+          const pts = entries.map((e, i) => {
+            const x = entries.length === 1 ? 160 : 24 + (i / (entries.length - 1)) * 272;
+            const y = 110 - ((e[1] - min) / Math.max(0.1, max - min)) * 84;
+            return `${x},${y}`;
+          }).join(' ');
+          box.innerHTML = `
+            <div class="item-meta" style="margin-bottom:6px;">Режим: ${state.weightMode === 'dyn' ? 'Динамика (без пустых дней)' : 'Календарный'}</div>
+            <svg viewBox="0 0 320 130" style="width:100%;height:130px;">
+              <polyline fill="none" stroke="var(--gold)" stroke-width="2.5" points="${pts}" />
+              ${entries.map((e, i) => {
+                const x = entries.length === 1 ? 160 : 24 + (i / (entries.length - 1)) * 272;
+                const y = 110 - ((e[1] - min) / Math.max(0.1, max - min)) * 84;
+                return `<circle cx="${x}" cy="${y}" r="4" fill="#7be06c" /><text x="${x}" y="124" fill="#9b958a" font-size="8" text-anchor="middle">${e[0].slice(5)}</text>`;
+              }).join('')}
+            </svg>
+          `;
+        }
+
+        const [y, m] = state.calMonth.split('-').map(Number);
+        const days = new Date(y, m, 0).getDate();
+        let html = '';
+        for (let d = 1; d <= days; d++) {
+          const k = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const val = state.weights[k];
+          html += `<div class="cal-cell ${val ? 'selected' : ''}"><span>${d}</span><span class="cal-sub">${val ? val + 'кг' : ''}</span></div>`;
+        }
+        document.getElementById('weight-cal-grid').innerHTML = html;
+      }
+
+      function renderPresets() {
+        document.getElementById('presets-list').innerHTML = state.presets.map(p => `
+          <div class="preset-card">
+            <div>
+              <div class="item-name">${p.icon || '⚡'} ${p.name}</div>
+              <div class="item-meta">+${p.hp} HP • Б:${p.p} Ж:${p.f} У:${p.c} Кл:${p.fiber}${p.waterDelta ? ` • Вода +${p.waterDelta} мл` : ''}</div>
+            </div>
+            <button class="plus-btn" data-pid="${p.id}">+</button>
+          </div>
+        `).join('');
+
+        document.querySelectorAll('[data-pid]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = state.presets.find(x => x.id === btn.dataset.pid);
+            if (!p) return;
+            const k = state.selectedDate;
+            if (!state.logs[k]) state.logs[k] = [];
+            state.logs[k].push({ id: 'p_' + Date.now(), name: p.name, hp: p.hp, dev: 10, p: p.p, f: p.f, c: p.c, fiber: p.fiber, icon: p.icon });
+            if (p.waterDelta) state.water[k] = (state.water[k] || 0) + p.waterDelta;
+            save(); renderJournal(); toast(`Добавлено: ${p.name}`);
+          });
+        });
+      }
+
+      const switchTab = (name) => {
+        document.querySelectorAll('.tab-pane').forEach(p => { p.classList.remove('active', 'chat-active'); });
+        const pane = document.getElementById('tab-' + name);
+        pane.classList.add('active');
+        if (name === 'chat') pane.classList.add('chat-active');
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+        if (name === 'journal') renderJournal();
+        if (name === 'chat') renderChat();
+        if (name === 'analytics') renderAnalytics();
+        if (name === 'weight') renderWeight();
+        if (name === 'presets') renderPresets();
+      };
+
+      document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+      document.getElementById('btn-prev-day').addEventListener('click', () => { state.selectedDate = addDays(state.selectedDate, -1); save(); renderJournal(); });
+      document.getElementById('btn-next-day').addEventListener('click', () => { state.selectedDate = addDays(state.selectedDate, 1); save(); renderJournal(); });
+      document.getElementById('btn-water-plus').addEventListener('click', () => {
+        const k = state.selectedDate; state.water[k] = (state.water[k] || 0) + 300; save(); renderJournal(); toast('+300 мл гидратации');
+      });
+      document.getElementById('btn-water-minus').addEventListener('click', () => {
+        const k = state.selectedDate; state.water[k] = Math.max(0, (state.water[k] || 0) - 300); save(); renderJournal(); toast('-300 мл гидратации');
+      });
+      document.getElementById('ach-strip').addEventListener('click', () => switchTab('analytics'));
+      document.getElementById('hero-card').addEventListener('click', () => switchTab('analytics'));
+      document.getElementById('btn-go-chat').addEventListener('click', () => switchTab('chat'));
+
+      const tgInput = document.getElementById('tg-input');
+      const tgBtn = document.getElementById('tg-action-btn');
+      const syncTgBtn = () => { tgBtn.textContent = tgInput.value.trim() ? '➤' : '🎤'; };
+      tgInput.addEventListener('input', syncTgBtn);
+      tgInput.addEventListener('keydown', e => { if (e.key === 'Enter') { sendChatMessage(tgInput.value); tgInput.value = ''; syncTgBtn(); } });
+      tgBtn.addEventListener('click', () => {
+        if (tgInput.value.trim()) { sendChatMessage(tgInput.value); tgInput.value = ''; syncTgBtn(); return; }
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { sendChatMessage('200г тилапии и 150г риса'); return; }
+        const rec = new SR(); rec.lang = 'ru-RU';
+        rec.onresult = (ev) => sendChatMessage(ev.results[0][0].transcript);
+        rec.start();
+      });
+      document.getElementById('tg-photo-input').addEventListener('change', e => {
+        if (e.target.files && e.target.files[0]) { sendChatMessage(tgInput.value, true); tgInput.value = ''; syncTgBtn(); e.target.value = ''; }
+      });
+
+      document.getElementById('btn-range-7').addEventListener('click', () => {
+        state.chartRange = 7; document.getElementById('btn-range-7').classList.add('active'); document.getElementById('btn-range-30').classList.remove('active'); save(); renderAnalytics();
+      });
+      document.getElementById('btn-range-30').addEventListener('click', () => {
+        state.chartRange = 30; document.getElementById('btn-range-30').classList.add('active'); document.getElementById('btn-range-7').classList.remove('active'); save(); renderAnalytics();
+      });
+      document.getElementById('cal-prev').addEventListener('click', () => {
+        const [y, m] = state.calMonth.split('-').map(Number);
+        const dt = new Date(y, m - 2, 1);
+        state.calMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`; save(); renderAnalytics(); renderWeight();
+      });
+      document.getElementById('cal-next').addEventListener('click', () => {
+        const [y, m] = state.calMonth.split('-').map(Number);
+        const dt = new Date(y, m, 1);
+        state.calMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`; save(); renderAnalytics(); renderWeight();
+      });
+
+      document.getElementById('weight-date').value = todayStr();
+      document.getElementById('btn-save-weight').addEventListener('click', () => {
+        const d = document.getElementById('weight-date').value || todayStr();
+        const v = parseFloat(document.getElementById('weight-val').value);
+        if (!v) return toast('Введите вес');
+        state.weights[d] = v; save(); renderWeight(); toast(`Вес ${v} кг сохранён`);
+      });
+      document.getElementById('btn-wmode-cal').addEventListener('click', () => {
+        state.weightMode = 'cal'; document.getElementById('btn-wmode-cal').classList.add('active'); document.getElementById('btn-wmode-dyn').classList.remove('active'); save(); renderWeight();
+      });
+      document.getElementById('btn-wmode-dyn').addEventListener('click', () => {
+        state.weightMode = 'dyn'; document.getElementById('btn-wmode-dyn').classList.add('active'); document.getElementById('btn-wmode-cal').classList.remove('active'); save(); renderWeight();
+      });
+
+      document.getElementById('btn-add-preset').addEventListener('click', () => {
+        const name = document.getElementById('preset-name').value.trim();
+        const hp = parseInt(document.getElementById('preset-hp').value, 10) || 150;
+        if (!name) return toast('Введите название');
+        state.presets.unshift({ id: 'pr_' + Date.now(), name, hp, p: 10, f: 5, c: 18, fiber: 2, waterDelta: 0, icon: '⚡' });
+        document.getElementById('preset-name').value = ''; document.getElementById('preset-hp').value = '';
+        save(); renderPresets(); toast('Пресет сохранён');
+      });
+
+      renderJournal();
+    });
+  </script>
+</body>
+</html>

@@ -2,6 +2,8 @@ from datetime import date, timedelta
 
 from app.core.timeutil import KCAL_PER_KG_FAT, num
 
+STREAK_LIMIT = 366
+
 
 def zone_for(eaten: float, target: int) -> str:
     if target <= 0:
@@ -14,60 +16,83 @@ def zone_for(eaten: float, target: int) -> str:
     return "deficit"
 
 
-def summarize(entries: list, calorie_target: int, maintenance_calories: int) -> dict:
+def in_norm(calories: float, corridor_min: int, target: int) -> bool:
+    return corridor_min <= calories <= target
+
+
+def summarize(entries: list, calorie_target: int, maintenance_calories: int, water_extra_ml: int = 0) -> dict:
     calories = sum(entry.calories for entry in entries)
-    protein = sum(entry.protein for entry in entries)
-    fat = sum(entry.fat for entry in entries)
-    carbs = sum(entry.carbs for entry in entries)
-    liquid = sum(entry.grams_est for entry in entries if entry.entry_type == "drink")
+    drinks = sum(entry.grams_est for entry in entries if entry.entry_type == "drink")
     return {
         "total_calories": num(calories),
-        "total_protein": num(protein),
-        "total_fat": num(fat),
-        "total_carbs": num(carbs),
-        "total_liquid_ml": num(liquid),
+        "total_calories_dev": num(sum(getattr(entry, "calories_dev", 0) or 0 for entry in entries)),
+        "total_protein": num(sum(entry.protein for entry in entries)),
+        "total_fat": num(sum(entry.fat for entry in entries)),
+        "total_carbs": num(sum(entry.carbs for entry in entries)),
+        "total_fiber": num(sum(getattr(entry, "fiber", 0) or 0 for entry in entries)),
+        "drinks_ml": num(drinks),
+        "water_extra_ml": int(water_extra_ml),
+        "total_liquid_ml": num(drinks + water_extra_ml),
         "deficit_vs_target": num(calorie_target - calories),
         "deficit_vs_maintenance": num(maintenance_calories - calories),
     }
 
 
-def build_history(start: date, days: int, rows_by_day: dict, target: int, water_target: int) -> dict:
+def streak_until(calories_by_day: dict[date, float], end: date, corridor_min: int, target: int) -> int:
+    count = 0
+    day = end
+    while count < STREAK_LIMIT and in_norm(calories_by_day.get(day, 0), corridor_min, target):
+        count += 1
+        day -= timedelta(days=1)
+    return count
+
+
+def build_history(start: date, days: int, rows_by_day: dict, water_by_day: dict, settings) -> dict:
+    target = settings.daily_calorie_target
+    corridor_min = settings.calorie_corridor_min
     points = []
-    logged_calories: list[float] = []
+    logged: list[dict] = []
     for offset in range(days):
         day = start + timedelta(days=offset)
         group = rows_by_day.get(day, [])
-        calories = sum(entry.calories for entry in group)
-        liquid = sum(entry.grams_est for entry in group if entry.entry_type == "drink")
-        points.append(
-            {
-                "date": day.isoformat(),
-                "calories": num(calories),
-                "target": target,
-                "in_deficit": calories <= target,
-                "liquid_ml": num(liquid),
-            }
-        )
+        totals = summarize(group, target, settings.maintenance_calories, water_by_day.get(day, 0))
+        calories = float(totals["total_calories"])
+        point = {
+            "date": day.isoformat(),
+            "calories": totals["total_calories"],
+            "calories_dev": totals["total_calories_dev"],
+            "protein": totals["total_protein"],
+            "fat": totals["total_fat"],
+            "carbs": totals["total_carbs"],
+            "fiber": totals["total_fiber"],
+            "liquid_ml": totals["total_liquid_ml"],
+            "target": target,
+            "in_deficit": calories <= target,
+            "in_norm": in_norm(calories, corridor_min, target),
+            "logged": bool(group),
+        }
+        points.append(point)
         if group:
-            logged_calories.append(calories)
+            logged.append(point)
 
-    if logged_calories:
-        average = sum(logged_calories) / len(logged_calories)
-        cumulative = sum(target - calories for calories in logged_calories)
-        green = sum(1 for calories in logged_calories if calories <= target) / len(logged_calories) * 100
+    if logged:
+        average = sum(point["calories"] for point in logged) / len(logged)
+        cumulative = sum(target - point["calories"] for point in logged)
+        green = sum(1 for point in logged if point["in_deficit"]) / len(logged) * 100
     else:
-        average = 0
-        cumulative = 0
-        green = 0
+        average = cumulative = green = 0
 
     return {
         "days": days,
         "target": target,
-        "water_target_ml": water_target,
+        "calorie_corridor_min": corridor_min,
+        "water_target_ml": settings.daily_water_target_ml,
         "points": points,
         "average_calories": num(average),
+        "norm_days": sum(1 for point in points if point["in_norm"]),
+        "cumulative_dev": num(sum(point["calories_dev"] for point in points)),
         "cumulative_deficit_kcal": num(cumulative),
         "fat_equivalent_kg": num(cumulative / KCAL_PER_KG_FAT),
         "green_days_percent": num(green),
-        "logged_days": len(logged_calories),
+        "logged_days": len(logged),
     }

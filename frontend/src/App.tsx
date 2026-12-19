@@ -1,34 +1,70 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { todayKey } from "./format";
 import type { Tab } from "./types";
+import { AnalyticsTab } from "./components/AnalyticsTab";
 import { BottomNav } from "./components/BottomNav";
-import { DynamicsView } from "./components/DynamicsView";
-import { ProductsView } from "./components/ProductsView";
-import { SystemView } from "./components/SystemView";
-import { TodayView } from "./components/TodayView";
-import { useDevMode } from "./dev/DevMode";
+import { ImportTab } from "./components/ImportTab";
+import { JournalTab } from "./components/JournalTab";
+import { PresetsTab } from "./components/PresetsTab";
+import { WeightTab } from "./components/WeightTab";
+
+const PREFS_KEY = "chronicles-ui";
+
+type Prefs = { chartRange: 7 | 30; weightMode: "cal" | "dyn" };
+
+function loadPrefs(): Prefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
+    return { chartRange: saved.chartRange === 30 ? 30 : 7, weightMode: saved.weightMode === "dyn" ? "dyn" : "cal" };
+  } catch {
+    return { chartRange: 7, weightMode: "cal" };
+  }
+}
+
+export type Shared = {
+  date: string;
+  setDate: (date: string) => void;
+  calMonth: string;
+  setCalMonth: (month: string) => void;
+  goTo: (tab: Tab) => void;
+  toast: (message: string) => void;
+};
 
 export function App() {
-  const [tab, setTab] = useState<Tab>("today");
-  const { enabled, toggle } = useDevMode();
+  const [tab, setTab] = useState<Tab>("journal");
+  const [date, setDate] = useState(todayKey);
+  const [calMonth, setCalMonth] = useState(() => todayKey().slice(0, 7));
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const [toastText, setToastText] = useState("");
+  const [toastShown, setToastShown] = useState(false);
+  const toastTimer = useRef<number>();
+
+  useEffect(() => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }, [prefs]);
+
+  function toast(message: string) {
+    setToastText(message);
+    setToastShown(true);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToastShown(false), 2200);
+  }
+
+  const shared: Shared = { date, setDate, calMonth, setCalMonth, goTo: setTab, toast };
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md px-4 pb-28 pt-5">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          aria-pressed={enabled}
-          onClick={toggle}
-          className={`min-h-11 rounded-2xl px-4 text-sm font-semibold ${enabled ? "bg-warning text-ink" : "border border-white/15 text-slate-300"}`}
-        >
-          dev режим
-        </button>
-        {enabled && <span className="text-right text-xs text-slate-400">тестовые JSON, без базы</span>}
-      </div>
-      {tab === "today" && <TodayView />}
-      {tab === "dynamics" && <DynamicsView />}
-      {tab === "products" && <ProductsView />}
-      {tab === "system" && <SystemView />}
+    <>
+      <div className={`toast${toastShown ? " show" : ""}`}>{toastText}</div>
+      <main className="app">
+        {tab === "journal" && <JournalTab {...shared} />}
+        {tab === "import" && <ImportTab {...shared} />}
+        {tab === "analytics" && (
+          <AnalyticsTab {...shared} range={prefs.chartRange} setRange={(chartRange) => setPrefs({ ...prefs, chartRange })} />
+        )}
+        {tab === "weight" && <WeightTab {...shared} mode={prefs.weightMode} setMode={(weightMode) => setPrefs({ ...prefs, weightMode })} />}
+        {tab === "presets" && <PresetsTab {...shared} />}
+      </main>
       <BottomNav tab={tab} onChange={setTab} />
-    </div>
+    </>
   );
 }

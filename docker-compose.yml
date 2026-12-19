@@ -14,6 +14,21 @@ services:
       timeout: 5s
       retries: 12
 
+  backup_db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: backup_user
+      POSTGRES_PASSWORD: backup_password
+      POSTGRES_DB: nutrition_backups
+      TZ: Asia/Qyzylorda
+    volumes:
+      - pg_backup_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U backup_user -d nutrition_backups"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   backend:
     build: ./backend
     env_file:
@@ -22,20 +37,12 @@ services:
     environment:
       TZ: ${TZ:-Asia/Qyzylorda}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://nutrition_user:strong_password@db:5432/nutrition_db}
-      GOOGLE_CREDENTIALS_PATH: ${GOOGLE_CREDENTIALS_PATH:-/app/secrets/credentials.json}
-      GDRIVE_INBOX_FOLDER_ID: ${GDRIVE_INBOX_FOLDER_ID:-}
-      GDRIVE_BACKUPS_FOLDER_ID: ${GDRIVE_BACKUPS_FOLDER_ID:-}
-      GDRIVE_PHOTOS_FOLDER_ID: ${GDRIVE_PHOTOS_FOLDER_ID:-}
-      MEDIA_DIR: /app/Media
+      BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL:-postgresql+asyncpg://backup_user:backup_password@backup_db:5432/nutrition_backups}
       SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-8}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
-      GEMINI_IMAGE_MODEL: ${GEMINI_IMAGE_MODEL:-gemini-2.5-flash-image}
-    volumes:
-      - ./secrets:/app/secrets:ro
-      - ./Media:/app/Media
     depends_on:
       db:
+        condition: service_healthy
+      backup_db:
         condition: service_healthy
     healthcheck:
       test:
@@ -43,7 +50,7 @@ services:
           "CMD",
           "python",
           "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/sync/status')",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')",
         ]
       interval: 5s
       timeout: 5s
@@ -60,3 +67,4 @@ services:
 
 volumes:
   pg_data:
+  pg_backup_data:

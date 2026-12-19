@@ -9,13 +9,13 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "pwa-192.png", "pwa-512.png"],
       manifest: {
-        name: "Трекер питания",
-        short_name: "Питание",
-        description: "Дефицит калорий, еда и вода",
+        name: "Хроники выживания — Трекер питания",
+        short_name: "Хроники",
+        description: "Журнал провизии, баланс HP, вода и вес",
         lang: "ru",
         display: "standalone",
-        background_color: "#0B0F17",
-        theme_color: "#0B0F17",
+        background_color: "#0b0d11",
+        theme_color: "#0b0d11",
         start_url: "/",
         icons: [
           { src: "pwa-192.png", sizes: "192x192", type: "image/png" },

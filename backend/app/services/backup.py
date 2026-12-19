@@ -1,13 +1,24 @@
-import json
 from datetime import date, datetime
 
 from app.core.timeutil import iso_seconds, month_cluster, num, week_cluster
-from app.services.ids import entry_sort_key
 from app.services.calculator import summarize
+from app.services.ids import entry_sort_key
+
+BACKUP_VERSION = "2.0"
+TARGET_KEYS = (
+    "daily_calorie_target",
+    "calorie_corridor_min",
+    "maintenance_calories",
+    "daily_water_target_ml",
+    "protein_target_g",
+    "fat_target_g",
+    "carbs_target_g",
+    "fiber_target_g",
+)
 
 
 def canonical_entry(entry) -> dict:
-    payload = {
+    return {
         "id": entry.id,
         "recorded_at": iso_seconds(entry.recorded_at),
         "consumed_date": entry.consumed_date.isoformat(),
@@ -16,37 +27,55 @@ def canonical_entry(entry) -> dict:
         "amount_text": entry.amount_text,
         "grams_est": num(entry.grams_est),
         "calories": num(entry.calories),
+        "calories_dev": num(getattr(entry, "calories_dev", 0) or 0),
         "protein": num(entry.protein),
         "fat": num(entry.fat),
         "carbs": num(entry.carbs),
+        "fiber": num(getattr(entry, "fiber", 0) or 0),
     }
-    photo_file_id = getattr(entry, "photo_file_id", None)
-    if photo_file_id:
-        payload["photo_file_id"] = photo_file_id
-    return payload
 
 
-def build_daily_backup(day: date, entries: list, settings, generated_at: datetime) -> dict:
-    ordered = sorted(entries, key=entry_sort_key)
-    summary = summarize(ordered, settings.daily_calorie_target, settings.maintenance_calories)
+def targets_of(settings) -> dict:
+    return {key: getattr(settings, key) for key in TARGET_KEYS}
+
+
+def settings_document(settings) -> dict:
+    return {**targets_of(settings), "current_weight_kg": num(settings.current_weight_kg)}
+
+
+def preset_document(preset) -> dict:
     return {
-        "backup_version": "1.0",
+        "name": preset.name,
+        "entry_type": preset.entry_type,
+        "amount_text": preset.amount_text,
+        "grams_est": num(preset.grams_est),
+        "calories": num(preset.calories),
+        "calories_dev": num(preset.calories_dev),
+        "protein": num(preset.protein),
+        "fat": num(preset.fat),
+        "carbs": num(preset.carbs),
+        "fiber": num(preset.fiber),
+    }
+
+
+def build_daily_backup(
+    day: date,
+    entries: list,
+    settings,
+    generated_at: datetime,
+    water_extra_ml: int = 0,
+    weight_kg: float | None = None,
+) -> dict:
+    ordered = sorted(entries, key=entry_sort_key)
+    return {
+        "backup_version": BACKUP_VERSION,
         "generated_at": iso_seconds(generated_at),
         "date": day.isoformat(),
+        "month_cluster": month_cluster(day),
         "week_cluster": week_cluster(day),
-        "targets": {
-            "daily_calorie_target": settings.daily_calorie_target,
-            "maintenance_calories": settings.maintenance_calories,
-            "daily_water_target_ml": settings.daily_water_target_ml,
-        },
-        "summary": summary,
+        "targets": targets_of(settings),
+        "summary": summarize(ordered, settings.daily_calorie_target, settings.maintenance_calories, water_extra_ml),
+        "water_extra_ml": int(water_extra_ml),
+        "weight_kg": num(weight_kg) if weight_kg is not None else None,
         "entries": [canonical_entry(entry) for entry in ordered],
     }
-
-
-def dump_backup(payload: dict) -> str:
-    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-
-
-def backup_location(day: date) -> tuple[str, str, str]:
-    return month_cluster(day), week_cluster(day), f"{day.isoformat()}.json"

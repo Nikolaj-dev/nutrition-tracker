@@ -1,43 +1,54 @@
-import asyncio
+import re
 from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import ValidationError
-from fastapi.responses import FileResponse
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timeutil import ZONE, as_zone, iso_seconds, now_tz, num, today_in_zone
-from app.db.models import FoodPhoto, NutritionEntry, SyncLog, UserSettings
+from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WeightLog
 from app.db.session import get_session
-from app.schemas.nutrition import EntryCreate, InboxEntry, InboxPaste, SettingsPatch
-from app.services.gemini_parser import FoodText, GeminiNotConfigured, GeminiParseError, MealBatch, parse_food_text, transcribe_audio
-from app.services.backup import canonical_entry
-from app.services.calculator import build_history, summarize, zone_for
-from app.services.ids import allocate_entry_id, entry_id_base
-from app.services.media_images import MEDIA_FILENAME_RE, image_url_for, media_directory, media_mime
-from app.services.photos import PHOTO_ID_RE, aggregate_products
+from app.schemas.nutrition import EntryCreate, EntryIn, PresetApply, PresetCreate, SettingsPatch, WaterDelta, WeightIn
+from app.services.backup import canonical_entry, preset_document
+from app.services.calculator import build_history, in_norm, streak_until, summarize, zone_for
+from app.services.ids import allocate_entry_id
 from app.services.repository import (
+    all_presets,
+    all_weights,
+    calories_by_day,
     count_entries,
     entries_between,
     entries_for_date,
     ensure_settings,
     latest_log,
-    latest_photo_id,
     recent_logs,
-    taken_ids,
+    set_water_extra,
+    streak_window,
+    sync_current_weight,
+    taken_ids_for,
     upsert_entry,
+    water_between,
+    water_extra,
 )
 
 router = APIRouter()
+
+MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+MAX_IMPORT_BYTES = 5 * 1024 * 1024
+IMPORT_TYPES = ["json_import"]
+BACKUP_TYPES = ["manual_backup", "scheduled_backup", "backup_push"]
 
 
 def settings_payload(row: UserSettings) -> dict:
     return {
         "daily_calorie_target": row.daily_calorie_target,
+        "calorie_corridor_min": row.calorie_corridor_min,
         "maintenance_calories": row.maintenance_calories,
         "daily_water_target_ml": row.daily_water_target_ml,
+        "protein_target_g": row.protein_target_g,
+        "fat_target_g": row.fat_target_g,
+        "carbs_target_g": row.carbs_target_g,
+        "fiber_target_g": row.fiber_target_g,
         "current_weight_kg": num(row.current_weight_kg),
         "updated_at": iso_seconds(row.updated_at),
     }
@@ -54,33 +65,57 @@ def log_payload(row: SyncLog) -> dict:
     }
 
 
+def preset_payload(row: Preset) -> dict:
+    return {"id": row.id, **preset_document(row)}
+
+
+def mirror_of(request: Request):
+    return request.app.state.mirror
+
+
+async def build_dashboard(session: AsyncSession, selected: date) -> dict:
+    settings = await ensure_settings(session)
+    rows = await entries_for_date(session, selected)
+    extra = await water_extra(session, selected)
+    summary = summarize(rows, settings.daily_calorie_target, settings.maintenance_calories, extra)
+    eaten = float(summary["total_calories"])
+    liquid = float(summary["total_liquid_ml"])
+    target = settings.daily_calorie_target
+    water_target = settings.daily_water_target_ml
+    streak = streak_until(await streak_window(session, selected), selected, settings.calorie_corridor_min, target)
+    return {
+        "date": selected.isoformat(),
+        "targets": settings_payload(settings),
+        "eaten_calories": summary["total_calories"],
+        "calories_dev": summary["total_calories_dev"],
+        "remaining_calories": summary["deficit_vs_target"],
+        "percent": num((eaten / target * 100) if target else 0),
+        "zone": zone_for(eaten, target),
+        "in_norm": in_norm(eaten, settings.calorie_corridor_min, target),
+        "streak": streak,
+        "protein": summary["total_protein"],
+        "fat": summary["total_fat"],
+        "carbs": summary["total_carbs"],
+        "fiber": summary["total_fiber"],
+        "drinks_ml": summary["drinks_ml"],
+        "water_extra_ml": summary["water_extra_ml"],
+        "liquid_ml": summary["total_liquid_ml"],
+        "liquid_percent": num((liquid / water_target * 100) if water_target else 0),
+        "entries": [canonical_entry(row) for row in rows],
+    }
+
+
+@router.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
 @router.get("/dashboard/today")
 async def dashboard_today(
     day: Annotated[date | None, Query(alias="date")] = None,
     session: AsyncSession = Depends(get_session),
 ):
-    selected = day or today_in_zone()
-    settings = await ensure_settings(session)
-    rows = list(reversed(await entries_for_date(session, selected)))
-    summary = summarize(rows, settings.daily_calorie_target, settings.maintenance_calories)
-    eaten = float(summary["total_calories"])
-    liquid = float(summary["total_liquid_ml"])
-    target = settings.daily_calorie_target
-    water_target = settings.daily_water_target_ml
-    return {
-        "date": selected.isoformat(),
-        "eaten_calories": summary["total_calories"],
-        "remaining_calories": summary["deficit_vs_target"],
-        "percent": num((eaten / target * 100) if target else 0),
-        "zone": zone_for(eaten, target),
-        "targets": settings_payload(settings),
-        "protein": summary["total_protein"],
-        "fat": summary["total_fat"],
-        "carbs": summary["total_carbs"],
-        "liquid_ml": summary["total_liquid_ml"],
-        "liquid_percent": num((liquid / water_target * 100) if water_target else 0),
-        "entries": [_with_image(canonical_entry(row), row.item_name, row.photo_file_id) for row in rows],
-    }
+    return await build_dashboard(session, day or today_in_zone())
 
 
 @router.get("/analytics/history")
@@ -93,7 +128,30 @@ async def analytics_history(days: int = 7, session: AsyncSession = Depends(get_s
     grouped: dict = {}
     for row in await entries_between(session, start, end):
         grouped.setdefault(row.consumed_date, []).append(row)
-    return build_history(start, days, grouped, settings.daily_calorie_target, settings.daily_water_target_ml)
+    water = await water_between(session, start, end)
+    return build_history(start, days, grouped, water, settings)
+
+
+@router.get("/analytics/month")
+async def analytics_month(month: str, session: AsyncSession = Depends(get_session)):
+    if not MONTH_RE.fullmatch(month):
+        raise HTTPException(status_code=422, detail="month должен быть вида YYYY-MM")
+    settings = await ensure_settings(session)
+    year, number = (int(part) for part in month.split("-"))
+    start = date(year, number, 1)
+    end = date(year + number // 12, number % 12 + 1, 1) - timedelta(days=1)
+    totals = await calories_by_day(session, start, end)
+    return {
+        "month": month,
+        "days": [
+            {
+                "date": day.isoformat(),
+                "calories": num(calories),
+                "in_norm": in_norm(calories, settings.calorie_corridor_min, settings.daily_calorie_target),
+            }
+            for day, calories in sorted(totals.items())
+        ],
+    }
 
 
 @router.get("/settings")
@@ -102,104 +160,65 @@ async def get_settings_row(session: AsyncSession = Depends(get_session)):
 
 
 @router.patch("/settings")
-async def patch_settings(body: SettingsPatch, session: AsyncSession = Depends(get_session)):
+async def patch_settings(body: SettingsPatch, request: Request, session: AsyncSession = Depends(get_session)):
     row = await ensure_settings(session)
-    for key, value in body.model_dump(exclude_none=True).items():
+    changes = body.model_dump(exclude_none=True)
+    corridor_min = changes.get("calorie_corridor_min", row.calorie_corridor_min)
+    target = changes.get("daily_calorie_target", row.daily_calorie_target)
+    if corridor_min > target:
+        raise HTTPException(status_code=400, detail="Нижняя граница нормы не может быть выше лимита")
+    for key, value in changes.items():
         setattr(row, key, value)
     row.updated_at = now_tz()
     await session.commit()
     await session.refresh(row)
+    await mirror_of(request).push_dates([today_in_zone()])
     return settings_payload(row)
 
 
-@router.post("/entries/transcribe")
-async def transcribe(request: Request):
+@router.post("/entries/import")
+async def import_entries(request: Request):
     data = await request.body()
-    if len(data) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Запись слишком длинная")
+    if len(data) > MAX_IMPORT_BYTES:
+        raise HTTPException(status_code=400, detail="Файл больше 5 МБ")
     try:
-        text = await asyncio.to_thread(transcribe_audio, data, request.headers.get("content-type", "audio/webm"))
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except GeminiNotConfigured as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except GeminiParseError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return {"text": text}
-
-
-@router.post("/entries/parse")
-async def parse_food(body: FoodText):
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Файл должен быть в кодировке UTF-8") from exc
     try:
-        entries = await asyncio.to_thread(parse_food_text, body.text)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except GeminiNotConfigured as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except GeminiParseError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return {"entries": entries}
-
-
-@router.post("/entries/bulk")
-async def bulk_entries(body: MealBatch, request: Request):
-    try:
-        entries = [InboxEntry.model_validate(item) for item in body.entries]
-        result = await request.app.state.sync.save_confirmed(entries)
-    except ValidationError as exc:
-        first = exc.errors()[0]
-        location = ".".join(str(part) for part in first.get("loc", ()))
-        message = str(first.get("msg", "проверьте поля"))
-        detail = f"{location}: {message}" if location else message
-        raise HTTPException(status_code=400, detail=f"Не удалось сохранить: {detail}") from exc
+        result = await mirror_of(request).import_text(text)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "status": result.status,
         "items_processed": result.items_processed,
         "details": result.details,
-        "drive_status": result.drive_status,
-        "drive_details": result.drive_details,
+        "dates": [day.isoformat() for day in result.dates],
+        "backup_status": result.backup_status,
+        "backup_details": result.backup_details,
     }
 
 
-@router.post("/entries/import")
-async def import_entries(body: InboxPaste, request: Request):
-    try:
-        result = await request.app.state.sync.import_text(body.text)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
+async def create_entry_row(session: AsyncSession, body: EntryCreate) -> dict:
+    recorded = now_tz().replace(microsecond=0) if body.recorded_at is None else as_zone(body.recorded_at).replace(microsecond=0)
+    consumed = body.consumed_date or recorded.date()
+    if recorded.date() != consumed:
+        recorded = datetime.combine(consumed, recorded.time(), tzinfo=ZONE)
+    raw = body.model_dump(mode="json", exclude={"recorded_at", "consumed_date"})
+    raw["recorded_at"] = iso_seconds(recorded)
+    raw["consumed_date"] = consumed.isoformat()
+    entry = EntryIn.model_validate(raw)
+    entry.id = allocate_entry_id(recorded, await taken_ids_for(session, [entry]))
+    raw = {"id": entry.id, **raw}
+    await upsert_entry(session, entry, raw)
+    await session.commit()
+    return raw
 
 
 @router.post("/entries", status_code=201)
 async def create_entry(body: EntryCreate, request: Request, session: AsyncSession = Depends(get_session)):
-    recorded = as_recorded(body)
-    consumed = body.consumed_date or recorded.date()
-    if recorded.date() != consumed:
-        recorded = datetime.combine(consumed, recorded.time(), tzinfo=ZONE)
-    base = entry_id_base(recorded)
-    entry_id = allocate_entry_id(recorded, await taken_ids(session, base))
-    raw = {
-        "id": entry_id,
-        "recorded_at": iso_seconds(recorded),
-        "consumed_date": consumed.isoformat(),
-        "entry_type": body.entry_type,
-        "item_name": body.item_name,
-        "amount_text": body.amount_text,
-        "grams_est": body.grams_est,
-        "calories": body.calories,
-        "protein": body.protein,
-        "fat": body.fat,
-        "carbs": body.carbs,
-    }
-    known_photo = await latest_photo_id(session, body.item_name)
-    if known_photo:
-        raw["photo_file_id"] = known_photo
-    await upsert_entry(session, InboxEntry.model_validate(raw), raw)
-    await session.commit()
-    raw["image_url"] = image_url_for(body.item_name, known_photo)
-    await request.app.state.sync.push_dates([consumed])
+    raw = await create_entry_row(session, body)
+    await mirror_of(request).push_dates([date.fromisoformat(raw["consumed_date"])])
     return raw
 
 
@@ -211,76 +230,122 @@ async def delete_entry(entry_id: str, request: Request, session: AsyncSession = 
     consumed = row.consumed_date
     await session.delete(row)
     await session.commit()
-    await request.app.state.sync.push_dates([consumed])
+    await mirror_of(request).push_dates([consumed])
     return Response(status_code=204)
 
 
-@router.get("/products")
-async def products(session: AsyncSession = Depends(get_session)):
-    rows = await session.scalars(select(NutritionEntry))
-    products = aggregate_products(list(rows))
-    for product in products:
-        product["image_url"] = image_url_for(product["item_name"], product["photo_file_id"])
-    return {"products": products}
+@router.post("/water")
+async def change_water(body: WaterDelta, request: Request, session: AsyncSession = Depends(get_session)):
+    current = await water_extra(session, body.date)
+    await set_water_extra(session, body.date, max(0, current + body.delta_ml))
+    await session.commit()
+    await mirror_of(request).push_dates([body.date])
+    return await build_dashboard(session, body.date)
 
 
-@router.get("/media/{filename}")
-async def generated_media(filename: str):
-    if not MEDIA_FILENAME_RE.fullmatch(filename):
-        raise HTTPException(status_code=404, detail="Картинка не найдена")
-    path = (media_directory() / filename).resolve()
-    if path.parent != media_directory().resolve() or not path.is_file():
-        raise HTTPException(status_code=404, detail="Картинка не найдена")
-    return FileResponse(path, media_type=media_mime(path), headers={"Cache-Control": "private, max-age=86400"})
+@router.get("/weights")
+async def list_weights(session: AsyncSession = Depends(get_session)):
+    return {"weights": [{"date": row.day.isoformat(), "weight_kg": num(row.weight_kg)} for row in await all_weights(session)]}
 
 
-@router.get("/photos/{file_id}")
-async def photo(file_id: str, session: AsyncSession = Depends(get_session)):
-    if not PHOTO_ID_RE.fullmatch(file_id):
-        raise HTTPException(status_code=404, detail="Фото не найдено")
-    row = await session.get(FoodPhoto, file_id)
+@router.put("/weights/{day}")
+async def put_weight(day: date, body: WeightIn, request: Request, session: AsyncSession = Depends(get_session)):
+    row = await session.get(WeightLog, day)
     if row is None:
-        raise HTTPException(status_code=404, detail="Фото не найдено")
-    return Response(
-        content=bytes(row.content),
-        media_type=row.mime_type,
-        headers={"Cache-Control": "private, max-age=86400"},
-    )
+        session.add(WeightLog(day=day, weight_kg=body.weight_kg, updated_at=now_tz()))
+    else:
+        row.weight_kg = body.weight_kg
+        row.updated_at = now_tz()
+    await session.flush()
+    await sync_current_weight(session)
+    await session.commit()
+    await mirror_of(request).push_dates([day])
+    return {"date": day.isoformat(), "weight_kg": num(body.weight_kg)}
+
+
+@router.delete("/weights/{day}", status_code=204)
+async def delete_weight(day: date, request: Request, session: AsyncSession = Depends(get_session)):
+    row = await session.get(WeightLog, day)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Замер не найден")
+    await session.delete(row)
+    await session.flush()
+    await sync_current_weight(session)
+    await session.commit()
+    await mirror_of(request).push_dates([day])
+    return Response(status_code=204)
+
+
+@router.get("/presets")
+async def list_presets(session: AsyncSession = Depends(get_session)):
+    return {"presets": [preset_payload(row) for row in await all_presets(session)]}
+
+
+@router.post("/presets", status_code=201)
+async def create_preset(body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    row = Preset(**body.model_dump(), created_at=now_tz())
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    await mirror_of(request).push_dates([])
+    return preset_payload(row)
+
+
+@router.delete("/presets/{preset_id}", status_code=204)
+async def delete_preset(preset_id: int, request: Request, session: AsyncSession = Depends(get_session)):
+    row = await session.get(Preset, preset_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Пресет не найден")
+    await session.delete(row)
+    await session.commit()
+    await mirror_of(request).push_dates([])
+    return Response(status_code=204)
+
+
+@router.post("/presets/{preset_id}/apply", status_code=201)
+async def apply_preset(preset_id: int, body: PresetApply, request: Request, session: AsyncSession = Depends(get_session)):
+    row = await session.get(Preset, preset_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Пресет не найден")
+    fields = preset_document(row)
+    fields["item_name"] = fields.pop("name")
+    raw = await create_entry_row(session, EntryCreate(consumed_date=body.date, **fields))
+    await mirror_of(request).push_dates([body.date])
+    return raw
 
 
 @router.post("/sync/now")
 async def sync_now(request: Request):
-    result = await request.app.state.sync.sync_inbox("manual_inbox", push_today=True)
+    result = await mirror_of(request).push_all("manual_backup")
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
 @router.post("/sync/restore-all")
 async def restore_all(request: Request):
-    result = await request.app.state.sync.restore_all()
+    result = await mirror_of(request).restore_all()
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
 @router.get("/sync/status")
-async def sync_status(session: AsyncSession = Depends(get_session)):
-    last_sync = await latest_log(session, ["scheduled_inbox", "manual_inbox"])
-    last_backup = await latest_log(session, ["backup_push"])
-    logs = await recent_logs(session, 5)
+async def sync_status(request: Request, session: AsyncSession = Depends(get_session)):
+    last_import = await latest_log(session, IMPORT_TYPES)
+    last_backup_log = await latest_log(session, BACKUP_TYPES)
+    try:
+        mirrored_days, last_backup_at = await mirror_of(request).mirror_stats()
+        backup_available = True
+    except Exception:
+        mirrored_days, last_backup_at, backup_available = None, None, False
+    backup_status = "success" if backup_available else "error"
+    if last_backup_log and last_backup_log.status == "error":
+        if last_backup_at is None or last_backup_log.created_at > last_backup_at:
+            backup_status = "error"
     return {
-        "last_sync_at": iso_seconds(last_sync.created_at) if last_sync else None,
-        "last_sync_status": last_sync.status if last_sync else None,
-        "last_backup_at": iso_seconds(last_backup.created_at) if last_backup else None,
-        "last_backup_status": last_backup.status if last_backup else None,
+        "last_import_at": iso_seconds(last_import.created_at) if last_import else None,
+        "last_import_status": last_import.status if last_import else None,
+        "last_backup_at": iso_seconds(last_backup_at) if last_backup_at else None,
+        "last_backup_status": backup_status,
+        "backup_available": backup_available,
+        "mirrored_days": mirrored_days,
         "entries_count": await count_entries(session),
-        "recent_logs": [log_payload(row) for row in logs],
+        "recent_logs": [log_payload(row) for row in await recent_logs(session, 5)],
     }
-
-
-def _with_image(payload: dict, item_name: str, photo_file_id: str | None) -> dict:
-    payload["image_url"] = image_url_for(item_name, photo_file_id)
-    return payload
-
-
-def as_recorded(body: EntryCreate) -> datetime:
-    if body.recorded_at is None:
-        return now_tz().replace(microsecond=0)
-    return as_zone(body.recorded_at).replace(microsecond=0)

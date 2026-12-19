@@ -1,0 +1,248 @@
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from datetime import date, datetime
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from app.core.timeutil import month_cluster, now_tz, week_cluster
+from app.db.backup import BackupDocument, BackupSessionLocal, DailyMirror
+from app.db.models import NutritionEntry, Preset, UserSettings, WaterLog, WeightLog
+from app.db.session import SessionLocal
+from app.schemas.nutrition import EntryIn, PresetCreate
+from app.services.backup import TARGET_KEYS, build_daily_backup, preset_document, settings_document
+from app.services.json_import import assign_missing_ids, parse_entries
+from app.services.repository import (
+    add_log,
+    all_presets,
+    dates_with_data,
+    default_settings,
+    ensure_settings,
+    entries_for_date,
+    match_existing_ids,
+    taken_ids_for,
+    upsert_entry,
+    water_extra,
+    weight_on,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class MirrorResult:
+    status: str
+    items_processed: int
+    details: str
+    dates: list[date] = field(default_factory=list)
+    backup_status: str = "success"
+    backup_details: str = ""
+
+
+def clip(text: str) -> str:
+    return " ".join(str(text).split())[:2000]
+
+
+class MirrorService:
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+
+    async def _log(self, sync_type: str, status: str, items_processed: int, details: str) -> None:
+        async with SessionLocal() as session:
+            await add_log(session, sync_type, status, items_processed, clip(details))
+
+    async def import_text(self, text: str) -> MirrorResult:
+        parsed = parse_entries(text)
+        async with self.lock:
+            async with SessionLocal() as session:
+                await match_existing_ids(session, [entry for entry, _ in parsed])
+                parsed = assign_missing_ids(parsed, await taken_ids_for(session, [entry for entry, _ in parsed]))
+                for entry, raw in parsed:
+                    await upsert_entry(session, entry, raw)
+                await session.commit()
+            dates = sorted({entry.consumed_date for entry, _ in parsed if entry.consumed_date})
+            backup = await self._push_unlocked(dates)
+        details = f"Записано в базу: {len(parsed)}. Дней затронуто: {len(dates)}."
+        status = "success" if backup.status == "success" else "error"
+        await self._log("json_import", status, len(parsed), details if status == "success" else f"{details} {backup.details}")
+        return MirrorResult("success", len(parsed), details, dates, backup.status, backup.details)
+
+    async def push_dates(self, days: list[date]) -> MirrorResult:
+        async with self.lock:
+            result = await self._push_unlocked(sorted(set(days)))
+        if result.status == "error":
+            await self._log("backup_push", "error", 0, result.details)
+        return result
+
+    async def push_all(self, sync_type: str = "manual_backup") -> MirrorResult:
+        async with self.lock:
+            try:
+                async with SessionLocal() as session:
+                    days = await dates_with_data(session)
+                async with BackupSessionLocal() as backup:
+                    days.update(await backup.scalars(select(DailyMirror.day)))
+            except Exception as exc:
+                result = MirrorResult("error", 0, clip(f"Резервная база недоступна: {exc}"))
+            else:
+                result = await self._push_unlocked(sorted(days))
+        await self._log(sync_type, result.status, result.items_processed, result.details)
+        return result
+
+    async def scheduled(self) -> None:
+        try:
+            await self.push_all("scheduled_backup")
+        except Exception:
+            logger.exception("scheduled backup failed")
+
+    async def restore_all(self) -> MirrorResult:
+        async with self.lock:
+            result = await self._restore_unlocked()
+        await self._log("disaster_restore", result.status, result.items_processed, result.details)
+        return result
+
+    async def mirror_stats(self) -> tuple[int, datetime | None]:
+        async with BackupSessionLocal() as backup:
+            count = await backup.scalar(select(func.count()).select_from(DailyMirror))
+            latest = await backup.scalar(select(func.max(DailyMirror.generated_at)))
+        return int(count or 0), latest
+
+    async def _push_unlocked(self, days: list[date]) -> MirrorResult:
+        try:
+            async with SessionLocal() as session:
+                settings = await ensure_settings(session)
+                payloads: dict[date, dict | None] = {}
+                generated = now_tz()
+                for day in days:
+                    rows = await entries_for_date(session, day)
+                    water = await water_extra(session, day)
+                    weight = await weight_on(session, day)
+                    if not rows and not water and weight is None:
+                        payloads[day] = None
+                        continue
+                    payloads[day] = build_daily_backup(day, rows, settings, generated, water, weight)
+                documents = {
+                    "settings": settings_document(settings),
+                    "presets": [preset_document(preset) for preset in await all_presets(session)],
+                }
+            async with BackupSessionLocal() as backup:
+                for day, payload in payloads.items():
+                    if payload is None:
+                        await backup.execute(delete(DailyMirror).where(DailyMirror.day == day))
+                        continue
+                    statement = pg_insert(DailyMirror).values(
+                        day=day,
+                        month_cluster=month_cluster(day),
+                        week_cluster=week_cluster(day),
+                        payload=payload,
+                        generated_at=generated,
+                    )
+                    await backup.execute(
+                        statement.on_conflict_do_update(
+                            index_elements=[DailyMirror.day],
+                            set_={
+                                "month_cluster": statement.excluded.month_cluster,
+                                "week_cluster": statement.excluded.week_cluster,
+                                "payload": statement.excluded.payload,
+                                "generated_at": statement.excluded.generated_at,
+                            },
+                        )
+                    )
+                for key, payload in documents.items():
+                    statement = pg_insert(BackupDocument).values(key=key, payload=payload, updated_at=generated)
+                    await backup.execute(
+                        statement.on_conflict_do_update(
+                            index_elements=[BackupDocument.key],
+                            set_={"payload": statement.excluded.payload, "updated_at": statement.excluded.updated_at},
+                        )
+                    )
+                await backup.commit()
+        except Exception as exc:
+            logger.exception("backup push failed")
+            details = clip(f"Не удалось записать в резервную базу: {exc}")
+            return MirrorResult("error", 0, details, days, "error", details)
+        written = sum(1 for payload in payloads.values() if payload is not None)
+        details = f"Зеркал дней обновлено: {written}."
+        removed = len(payloads) - written
+        if removed:
+            details += f" Удалено пустых: {removed}."
+        return MirrorResult("success", written, details, days, "success", details)
+
+    async def _restore_unlocked(self) -> MirrorResult:
+        try:
+            async with BackupSessionLocal() as backup:
+                mirrors = list(await backup.scalars(select(DailyMirror).order_by(DailyMirror.day)))
+                documents = {row.key: row.payload for row in await backup.scalars(select(BackupDocument))}
+            days = [parse_mirror(row.day, row.payload) for row in mirrors]
+        except Exception as exc:
+            return MirrorResult("error", 0, clip(f"Не удалось прочитать резервную базу: {exc}"))
+        if not days and not documents:
+            return MirrorResult("error", 0, "Резервная база пуста — текущие данные не тронуты")
+
+        entry_count = 0
+        try:
+            async with SessionLocal() as session:
+                await session.execute(delete(NutritionEntry))
+                await session.execute(delete(WaterLog))
+                await session.execute(delete(WeightLog))
+                now = now_tz()
+                for day in days:
+                    for entry, raw in day["entries"]:
+                        await upsert_entry(session, entry, raw)
+                        entry_count += 1
+                    if day["water_extra_ml"] > 0:
+                        session.add(WaterLog(day=day["date"], extra_ml=day["water_extra_ml"], updated_at=now))
+                    if day["weight_kg"] is not None:
+                        session.add(WeightLog(day=day["date"], weight_kg=day["weight_kg"], updated_at=now))
+                if isinstance(documents.get("presets"), list):
+                    await session.execute(delete(Preset))
+                    for item in documents["presets"]:
+                        preset = PresetCreate.model_validate(item)
+                        session.add(Preset(**preset.model_dump(), created_at=now))
+                await apply_settings(session, documents.get("settings"), days)
+                await session.commit()
+        except Exception as exc:
+            return MirrorResult("error", 0, clip(f"Не удалось записать восстановленные данные: {exc}"))
+        details = f"Восстановлено записей: {entry_count}, дней: {len(days)}."
+        return MirrorResult("success", entry_count, details, [day["date"] for day in days])
+
+
+def parse_mirror(day: date, payload: dict) -> dict:
+    if not isinstance(payload, dict) or not isinstance(payload.get("entries"), list):
+        raise ValueError(f"{day.isoformat()}: нет массива entries")
+    entries = []
+    for raw in payload["entries"]:
+        if not isinstance(raw, dict):
+            raise ValueError(f"{day.isoformat()}: запись должна быть объектом")
+        entries.append((EntryIn.model_validate(raw), raw))
+    weight = payload.get("weight_kg")
+    return {
+        "date": day,
+        "entries": entries,
+        "water_extra_ml": int(payload.get("water_extra_ml") or 0),
+        "weight_kg": float(weight) if weight is not None else None,
+        "targets": payload.get("targets") if isinstance(payload.get("targets"), dict) else {},
+    }
+
+
+def newest_targets(days: list[dict]) -> dict:
+    for day in reversed(days):
+        if day["targets"]:
+            return day["targets"]
+    return {}
+
+
+async def apply_settings(session, document: dict | None, days: list[dict]) -> None:
+    source = document if isinstance(document, dict) else newest_targets(days)
+    if not source:
+        return
+    row = await session.get(UserSettings, 1)
+    if row is None:
+        row = default_settings()
+        session.add(row)
+    for key in TARGET_KEYS:
+        if key in source and source[key] is not None:
+            setattr(row, key, int(source[key]))
+    if source.get("current_weight_kg") is not None:
+        row.current_weight_kg = float(source["current_weight_kg"])
+    row.updated_at = now_tz()

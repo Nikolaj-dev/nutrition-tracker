@@ -1,6 +1,5 @@
-export type Zone = "deficit" | "warning" | "over";
 export type EntryType = "food" | "drink";
-export type Tab = "today" | "dynamics" | "products" | "system";
+export type Tab = "journal" | "import" | "analytics" | "weight" | "presets";
 
 export type Entry = {
   id: string;
@@ -11,31 +10,41 @@ export type Entry = {
   amount_text: string;
   grams_est: number;
   calories: number;
+  calories_dev: number;
   protein: number;
   fat: number;
   carbs: number;
-  photo_file_id?: string | null;
-  image_url?: string | null;
+  fiber: number;
 };
 
 export type Settings = {
   daily_calorie_target: number;
+  calorie_corridor_min: number;
   maintenance_calories: number;
   daily_water_target_ml: number;
+  protein_target_g: number;
+  fat_target_g: number;
+  carbs_target_g: number;
+  fiber_target_g: number;
   current_weight_kg: number;
   updated_at: string;
 };
 
 export type Dashboard = {
   date: string;
+  targets: Settings;
   eaten_calories: number;
+  calories_dev: number;
   remaining_calories: number;
   percent: number;
-  zone: Zone;
-  targets: Settings;
+  in_norm: boolean;
+  streak: number;
   protein: number;
   fat: number;
   carbs: number;
+  fiber: number;
+  drinks_ml: number;
+  water_extra_ml: number;
   liquid_ml: number;
   liquid_percent: number;
   entries: Entry[];
@@ -44,22 +53,53 @@ export type Dashboard = {
 export type HistoryPoint = {
   date: string;
   calories: number;
+  calories_dev: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+  fiber: number;
+  liquid_ml: number;
   target: number;
   in_deficit: boolean;
-  liquid_ml: number;
+  in_norm: boolean;
+  logged: boolean;
 };
 
 export type History = {
   days: number;
   target: number;
+  calorie_corridor_min: number;
   water_target_ml: number;
   points: HistoryPoint[];
   average_calories: number;
+  norm_days: number;
+  cumulative_dev: number;
   cumulative_deficit_kcal: number;
   fat_equivalent_kg: number;
   green_days_percent: number;
   logged_days: number;
 };
+
+export type MonthDay = { date: string; calories: number; in_norm: boolean };
+export type Month = { month: string; days: MonthDay[] };
+
+export type Weight = { date: string; weight_kg: number };
+
+export type Preset = {
+  id: number;
+  name: string;
+  entry_type: EntryType;
+  amount_text: string;
+  grams_est: number;
+  calories: number;
+  calories_dev: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+  fiber: number;
+};
+
+export type PresetDraft = Omit<Preset, "id">;
 
 export type SyncLog = {
   id: number;
@@ -71,10 +111,12 @@ export type SyncLog = {
 };
 
 export type SyncStatus = {
-  last_sync_at: string | null;
-  last_sync_status: string | null;
+  last_import_at: string | null;
+  last_import_status: string | null;
   last_backup_at: string | null;
-  last_backup_status: string | null;
+  last_backup_status: string;
+  backup_available: boolean;
+  mirrored_days: number | null;
   entries_count: number;
   recent_logs: SyncLog[];
 };
@@ -85,56 +127,8 @@ export type SyncAction = {
   details: string;
 };
 
-export type QuickEntry = {
-  id: string;
-  recorded_at: string;
-  entry_type: EntryType;
-  item_name: string;
-  amount_text: string;
-  grams_est: number;
-  calories: number;
-  protein: number;
-  fat: number;
-  carbs: number;
-  photo: string;
-};
-
-export type BulkResult = SyncAction & {
-  drive_status: string;
-  drive_details: string;
-};
-
-export type ProductPortion = {
-  amount_text: string;
-  grams_est: number;
-  calories: number;
-  protein: number;
-  fat: number;
-  carbs: number;
-};
-
-export type Product = {
-  item_name: string;
-  entry_type: EntryType;
-  times_eaten: number;
-  photo_file_id: string | null;
-  image_url?: string | null;
-  per_100: { calories: number; protein: number; fat: number; carbs: number } | null;
-  latest: ProductPortion;
-};
-
-export type ProductCatalog = {
-  products: Product[];
-};
-
-export type EntryDraft = {
-  consumed_date: string;
-  entry_type: EntryType;
-  item_name: string;
-  amount_text: string;
-  grams_est: number;
-  calories: number;
-  protein: number;
-  fat: number;
-  carbs: number;
+export type ImportResult = SyncAction & {
+  dates: string[];
+  backup_status: string;
+  backup_details: string;
 };

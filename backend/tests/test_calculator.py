@@ -2,9 +2,10 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 from app.core.timeutil import ZONE
-from app.services.backup import build_daily_backup, dump_backup
-from app.services.calculator import build_history, summarize, zone_for
+from app.services.backup import build_daily_backup
+from app.services.calculator import build_history, in_norm, streak_until, summarize, zone_for
 from app.services.ids import allocate_entry_id, id_prefix_pattern
+from app.services.mirror import parse_mirror
 
 
 def milk():
@@ -17,23 +18,42 @@ def milk():
         amount_text="~50 мл",
         grams_est=50,
         calories=42,
+        calories_dev=5,
         protein=1.4,
         fat=3,
         carbs=2.4,
+        fiber=0,
     )
 
 
 def settings():
-    return SimpleNamespace(daily_calorie_target=2100, maintenance_calories=2650, daily_water_target_ml=2500)
+    return SimpleNamespace(
+        daily_calorie_target=2100,
+        calorie_corridor_min=1900,
+        maintenance_calories=2650,
+        daily_water_target_ml=2500,
+        protein_target_g=130,
+        fat_target_g=65,
+        carbs_target_g=210,
+        fiber_target_g=30,
+    )
 
 
 def test_summary_matches_spec_example():
     summary = summarize([milk()], 2100, 2650)
     assert summary["total_calories"] == 42
+    assert summary["total_calories_dev"] == 5
     assert summary["total_protein"] == 1.4
     assert summary["total_liquid_ml"] == 50
     assert summary["deficit_vs_target"] == 2058
     assert summary["deficit_vs_maintenance"] == 2608
+
+
+def test_manual_water_adds_to_drinks():
+    summary = summarize([milk()], 2100, 2650, water_extra_ml=600)
+    assert summary["drinks_ml"] == 50
+    assert summary["water_extra_ml"] == 600
+    assert summary["total_liquid_ml"] == 650
 
 
 def test_food_is_not_counted_as_liquid():
@@ -52,37 +72,64 @@ def test_zone_thresholds():
     assert zone_for(2101, 2100) == "over"
 
 
-def test_daily_backup_shape():
+def test_norm_corridor_and_streak():
+    assert in_norm(1900, 1900, 2200)
+    assert in_norm(2200, 1900, 2200)
+    assert not in_norm(1899, 1900, 2200)
+    assert not in_norm(2201, 1900, 2200)
+    days = {
+        date(2026, 12, 17): 2000,
+        date(2026, 12, 18): 2100,
+        date(2026, 12, 19): 2500,
+        date(2026, 12, 20): 1950,
+    }
+    assert streak_until(days, date(2026, 12, 18), 1900, 2200) == 2
+    assert streak_until(days, date(2026, 12, 20), 1900, 2200) == 1
+    assert streak_until(days, date(2026, 12, 21), 1900, 2200) == 0
+
+
+def test_daily_backup_round_trip():
     payload = build_daily_backup(
         date(2026, 12, 17),
         [milk()],
         settings(),
         datetime(2026, 12, 17, 16, 0, 2, tzinfo=ZONE),
+        water_extra_ml=300,
+        weight_kg=94.6,
     )
-    assert payload["backup_version"] == "1.0"
     assert payload["generated_at"] == "2026-12-17T16:00:02+05:00"
+    assert payload["month_cluster"] == "2026-12"
     assert payload["week_cluster"] == "2026-12-17_to_2026-12-23"
-    assert payload["targets"]["daily_calorie_target"] == 2100
-    assert payload["entries"][0]["item_name"] == "Молоко 6%"
-    dumped = dump_backup(payload)
-    assert "Молоко 6%" in dumped
-    assert "\\u" not in dumped
+    assert payload["targets"]["calorie_corridor_min"] == 1900
+    assert payload["summary"]["total_liquid_ml"] == 350
+    assert payload["entries"][0]["calories_dev"] == 5
+    restored = parse_mirror(date(2026, 12, 17), payload)
+    assert restored["water_extra_ml"] == 300
+    assert restored["weight_kg"] == 94.6
+    entry, raw = restored["entries"][0]
+    assert entry.id == "2026-12-17_00-17-05_1"
+    assert entry.item_name == "Молоко 6%"
+    assert raw["amount_text"] == "~50 мл"
 
 
-def test_history_ignores_empty_days_in_aggregates():
+def test_history_counts_norm_days_and_ignores_empty_days_in_average():
     history = build_history(
         date(2026, 12, 11),
         7,
         {date(2026, 12, 17): [milk()]},
-        2100,
-        2500,
+        {date(2026, 12, 17): 200},
+        settings(),
     )
     assert history["logged_days"] == 1
     assert history["average_calories"] == 42
     assert history["cumulative_deficit_kcal"] == 2058
     assert history["green_days_percent"] == 100
+    assert history["norm_days"] == 0
+    assert history["cumulative_dev"] == 5
     assert len(history["points"]) == 7
     assert history["points"][-1]["calories"] == 42
+    assert history["points"][-1]["liquid_ml"] == 250
+    assert history["points"][0]["logged"] is False
 
 
 def test_like_pattern_escapes_underscores():

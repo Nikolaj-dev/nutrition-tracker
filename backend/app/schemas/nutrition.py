@@ -5,46 +5,51 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.core.timeutil import as_zone
 from app.services.ids import ENTRY_ID_RE
-from app.services.photos import normalize_photo_ref
 
 
-class InboxEntry(BaseModel):
+class EntryIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    id: str
+    id: str | None = None
     recorded_at: datetime
     consumed_date: date | None = None
     entry_type: Literal["food", "drink"]
     item_name: str = Field(max_length=300)
     amount_text: str = Field(default="", max_length=200)
-    grams_est: float = Field(ge=0, le=100000)
+    grams_est: float = Field(default=0, ge=0, le=100000)
     calories: float = Field(ge=0, le=100000)
-    protein: float = Field(ge=0, le=10000)
-    fat: float = Field(ge=0, le=10000)
-    carbs: float = Field(ge=0, le=10000)
-    photo_file_id: str | None = None
-    photo_url: str | None = None
-    photo: str | dict | None = None
+    calories_dev: float = Field(default=0, ge=0, le=100000)
+    protein: float = Field(default=0, ge=0, le=10000)
+    fat: float = Field(default=0, ge=0, le=10000)
+    carbs: float = Field(default=0, ge=0, le=10000)
+    fiber: float = Field(default=0, ge=0, le=10000)
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def blank_id(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("id")
     @classmethod
-    def validate_id(cls, value: str) -> str:
-        if not ENTRY_ID_RE.fullmatch(value):
+    def validate_id(cls, value: str | None) -> str | None:
+        if value is not None and not ENTRY_ID_RE.fullmatch(value):
             raise ValueError("id должен быть вида YYYY-MM-DD_HH-MM-SS или YYYY-MM-DD_HH-MM-SS_N")
         return value
 
     @field_validator("item_name", "amount_text")
     @classmethod
     def strip_text(cls, value: str) -> str:
-        return value.strip()
+        return " ".join(value.split())
 
     @model_validator(mode="after")
-    def name_required(self) -> "InboxEntry":
+    def fill_defaults(self) -> "EntryIn":
         if not self.item_name:
             raise ValueError("Название не может быть пустым")
-        self.photo_file_id = normalize_photo_ref(self.photo_file_id, self.photo_url, self.photo)
+        self.recorded_at = as_zone(self.recorded_at).replace(microsecond=0)
         if self.consumed_date is None:
-            self.consumed_date = as_zone(self.recorded_at).date()
+            self.consumed_date = self.recorded_at.date()
         return self
 
 
@@ -58,14 +63,16 @@ class EntryCreate(BaseModel):
     amount_text: str = Field(default="", max_length=200)
     grams_est: float = Field(default=0, ge=0, le=100000)
     calories: float = Field(default=0, ge=0, le=100000)
+    calories_dev: float = Field(default=0, ge=0, le=100000)
     protein: float = Field(default=0, ge=0, le=10000)
     fat: float = Field(default=0, ge=0, le=10000)
     carbs: float = Field(default=0, ge=0, le=10000)
+    fiber: float = Field(default=0, ge=0, le=10000)
 
     @field_validator("item_name", "amount_text")
     @classmethod
     def strip_text(cls, value: str) -> str:
-        return value.strip()
+        return " ".join(value.split())
 
     @model_validator(mode="after")
     def name_required(self) -> "EntryCreate":
@@ -74,28 +81,66 @@ class EntryCreate(BaseModel):
         return self
 
 
-class InboxPaste(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    text: str = Field(min_length=2, max_length=200_000)
-
-
 class SettingsPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     daily_calorie_target: int | None = Field(default=None, gt=0, le=20000)
+    calorie_corridor_min: int | None = Field(default=None, ge=0, le=20000)
     maintenance_calories: int | None = Field(default=None, gt=0, le=20000)
     daily_water_target_ml: int | None = Field(default=None, gt=0, le=20000)
+    protein_target_g: int | None = Field(default=None, gt=0, le=2000)
+    fat_target_g: int | None = Field(default=None, gt=0, le=2000)
+    carbs_target_g: int | None = Field(default=None, gt=0, le=2000)
+    fiber_target_g: int | None = Field(default=None, gt=0, le=2000)
     current_weight_kg: float | None = Field(default=None, gt=0, le=500)
 
     @model_validator(mode="after")
     def at_least_one(self) -> "SettingsPatch":
-        values = (
-            self.daily_calorie_target,
-            self.maintenance_calories,
-            self.daily_water_target_ml,
-            self.current_weight_kg,
-        )
-        if all(value is None for value in values):
+        if not self.model_dump(exclude_none=True):
             raise ValueError("Нужно передать хотя бы одно поле")
         return self
+
+
+class WaterDelta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: date
+    delta_ml: int = Field(ge=-5000, le=5000)
+
+
+class WeightIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    weight_kg: float = Field(gt=0, le=500)
+
+
+class PresetCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=300)
+    entry_type: Literal["food", "drink"] = "food"
+    amount_text: str = Field(default="", max_length=200)
+    grams_est: float = Field(default=0, ge=0, le=100000)
+    calories: float = Field(default=0, ge=0, le=100000)
+    calories_dev: float = Field(default=0, ge=0, le=100000)
+    protein: float = Field(default=0, ge=0, le=10000)
+    fat: float = Field(default=0, ge=0, le=10000)
+    carbs: float = Field(default=0, ge=0, le=10000)
+    fiber: float = Field(default=0, ge=0, le=10000)
+
+    @field_validator("name", "amount_text")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return " ".join(value.split())
+
+    @model_validator(mode="after")
+    def name_required(self) -> "PresetCreate":
+        if not self.name:
+            raise ValueError("Название не может быть пустым")
+        return self
+
+
+class PresetApply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: date

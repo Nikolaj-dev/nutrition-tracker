@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Float, Index, Integer, LargeBinary, String, Text
+from sqlalchemy import Date, DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -11,9 +11,14 @@ class UserSettings(Base):
     __tablename__ = "user_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    daily_calorie_target: Mapped[int] = mapped_column(Integer, default=2100)
+    daily_calorie_target: Mapped[int] = mapped_column(Integer, default=2200)
+    calorie_corridor_min: Mapped[int] = mapped_column(Integer, default=1900)
     maintenance_calories: Mapped[int] = mapped_column(Integer, default=2650)
-    daily_water_target_ml: Mapped[int] = mapped_column(Integer, default=2500)
+    daily_water_target_ml: Mapped[int] = mapped_column(Integer, default=2100)
+    protein_target_g: Mapped[int] = mapped_column(Integer, default=130)
+    fat_target_g: Mapped[int] = mapped_column(Integer, default=65)
+    carbs_target_g: Mapped[int] = mapped_column(Integer, default=210)
+    fiber_target_g: Mapped[int] = mapped_column(Integer, default=30)
     current_weight_kg: Mapped[float] = mapped_column(Float, default=95.0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -30,20 +35,45 @@ class NutritionEntry(Base):
     amount_text: Mapped[str] = mapped_column(String(200))
     grams_est: Mapped[float] = mapped_column(Float)
     calories: Mapped[float] = mapped_column(Float)
+    calories_dev: Mapped[float] = mapped_column(Float, default=0)
     protein: Mapped[float] = mapped_column(Float)
     fat: Mapped[float] = mapped_column(Float)
     carbs: Mapped[float] = mapped_column(Float)
-    photo_file_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    fiber: Mapped[float] = mapped_column(Float, default=0)
     raw_json: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-class FoodPhoto(Base):
-    __tablename__ = "food_photos"
+class WaterLog(Base):
+    __tablename__ = "water_logs"
 
-    file_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    mime_type: Mapped[str] = mapped_column(String(64))
-    content: Mapped[bytes] = mapped_column(LargeBinary)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    extra_ml: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WeightLog(Base):
+    __tablename__ = "weight_logs"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    weight_kg: Mapped[float] = mapped_column(Float)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Preset(Base):
+    __tablename__ = "presets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(300))
+    entry_type: Mapped[str] = mapped_column(String(16))
+    amount_text: Mapped[str] = mapped_column(String(200), default="")
+    grams_est: Mapped[float] = mapped_column(Float, default=0)
+    calories: Mapped[float] = mapped_column(Float, default=0)
+    calories_dev: Mapped[float] = mapped_column(Float, default=0)
+    protein: Mapped[float] = mapped_column(Float, default=0)
+    fat: Mapped[float] = mapped_column(Float, default=0)
+    carbs: Mapped[float] = mapped_column(Float, default=0)
+    fiber: Mapped[float] = mapped_column(Float, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

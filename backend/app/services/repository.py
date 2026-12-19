@@ -1,27 +1,52 @@
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.timeutil import as_zone, now_tz
-from app.db.models import FoodPhoto, NutritionEntry, SyncLog, UserSettings
-from app.schemas.nutrition import InboxEntry
-from app.services.ids import entry_sort_key, id_prefix_pattern
+from app.core.timeutil import now_tz
+from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
+from app.schemas.nutrition import EntryIn
+from app.services.calculator import STREAK_LIMIT
+from app.services.ids import entry_id_base, entry_sort_key, id_prefix_pattern
+
+ENTRY_FIELDS = (
+    "recorded_at",
+    "consumed_date",
+    "entry_type",
+    "item_name",
+    "amount_text",
+    "grams_est",
+    "calories",
+    "calories_dev",
+    "protein",
+    "fat",
+    "carbs",
+    "fiber",
+)
+
+
+def default_settings() -> UserSettings:
+    return UserSettings(
+        id=1,
+        daily_calorie_target=2200,
+        calorie_corridor_min=1900,
+        maintenance_calories=2650,
+        daily_water_target_ml=2100,
+        protein_target_g=130,
+        fat_target_g=65,
+        carbs_target_g=210,
+        fiber_target_g=30,
+        current_weight_kg=95.0,
+        updated_at=now_tz(),
+    )
 
 
 async def ensure_settings(session: AsyncSession) -> UserSettings:
     row = await session.get(UserSettings, 1)
     if row is not None:
         return row
-    row = UserSettings(
-        id=1,
-        daily_calorie_target=2100,
-        maintenance_calories=2650,
-        daily_water_target_ml=2500,
-        current_weight_kg=95.0,
-        updated_at=now_tz(),
-    )
+    row = default_settings()
     session.add(row)
     await session.commit()
     await session.refresh(row)
@@ -34,11 +59,7 @@ async def count_entries(session: AsyncSession) -> int:
 
 
 async def entries_for_date(session: AsyncSession, day: date) -> list[NutritionEntry]:
-    rows = await session.scalars(
-        select(NutritionEntry)
-        .where(NutritionEntry.consumed_date == day)
-        .order_by(NutritionEntry.recorded_at, NutritionEntry.id)
-    )
+    rows = await session.scalars(select(NutritionEntry).where(NutritionEntry.consumed_date == day))
     return sorted(rows, key=entry_sort_key)
 
 
@@ -49,86 +70,113 @@ async def entries_between(session: AsyncSession, start: date, end: date) -> list
     return list(rows)
 
 
-async def taken_ids(session: AsyncSession, base: str) -> set[str]:
-    rows = await session.scalars(
-        select(NutritionEntry.id).where(NutritionEntry.id.like(id_prefix_pattern(base), escape="\\"))
+async def calories_by_day(session: AsyncSession, start: date, end: date) -> dict[date, float]:
+    rows = await session.execute(
+        select(NutritionEntry.consumed_date, func.sum(NutritionEntry.calories))
+        .where(NutritionEntry.consumed_date >= start, NutritionEntry.consumed_date <= end)
+        .group_by(NutritionEntry.consumed_date)
     )
-    return set(rows)
+    return {day: float(total or 0) for day, total in rows}
 
 
-async def upsert_entry(session: AsyncSession, entry: InboxEntry, raw: dict) -> None:
-    values = {
-        "id": entry.id,
-        "recorded_at": as_zone(entry.recorded_at),
-        "consumed_date": entry.consumed_date,
-        "entry_type": entry.entry_type,
-        "item_name": entry.item_name,
-        "amount_text": entry.amount_text,
-        "grams_est": entry.grams_est,
-        "calories": entry.calories,
-        "protein": entry.protein,
-        "fat": entry.fat,
-        "carbs": entry.carbs,
-        "photo_file_id": entry.photo_file_id,
-        "raw_json": raw,
-        "created_at": now_tz(),
-    }
+async def streak_window(session: AsyncSession, end: date) -> dict[date, float]:
+    return await calories_by_day(session, end - timedelta(days=STREAK_LIMIT), end)
+
+
+async def taken_ids_for(session: AsyncSession, entries: list[EntryIn]) -> set[str]:
+    taken: set[str] = set()
+    for base in {entry_id_base(entry.recorded_at) for entry in entries if entry.id is None}:
+        rows = await session.scalars(
+            select(NutritionEntry.id).where(NutritionEntry.id.like(id_prefix_pattern(base), escape="\\"))
+        )
+        taken.update(rows)
+    return taken
+
+
+async def match_existing_ids(session: AsyncSession, entries: list[EntryIn]) -> None:
+    claimed = {entry.id for entry in entries if entry.id}
+    for entry in entries:
+        if entry.id is not None:
+            continue
+        candidates = await session.scalars(
+            select(NutritionEntry.id).where(
+                NutritionEntry.recorded_at == entry.recorded_at,
+                NutritionEntry.item_name == entry.item_name,
+                NutritionEntry.entry_type == entry.entry_type,
+                NutritionEntry.calories == entry.calories,
+            )
+        )
+        twin = next((candidate for candidate in sorted(candidates) if candidate not in claimed), None)
+        if twin is not None:
+            entry.id = twin
+            claimed.add(twin)
+
+
+async def upsert_entry(session: AsyncSession, entry: EntryIn, raw: dict) -> None:
+    values = {"id": entry.id, **{field: getattr(entry, field) for field in ENTRY_FIELDS}}
+    values["raw_json"] = raw
+    values["created_at"] = now_tz()
     statement = pg_insert(NutritionEntry).values(**values)
     excluded = statement.excluded
     statement = statement.on_conflict_do_update(
         index_elements=[NutritionEntry.id],
-        set_={
-            "recorded_at": excluded.recorded_at,
-            "consumed_date": excluded.consumed_date,
-            "entry_type": excluded.entry_type,
-            "item_name": excluded.item_name,
-            "amount_text": excluded.amount_text,
-            "grams_est": excluded.grams_est,
-            "calories": excluded.calories,
-            "protein": excluded.protein,
-            "fat": excluded.fat,
-            "carbs": excluded.carbs,
-            "photo_file_id": func.coalesce(excluded.photo_file_id, NutritionEntry.photo_file_id),
-            "raw_json": excluded.raw_json,
-        },
+        set_={field: getattr(excluded, field) for field in (*ENTRY_FIELDS, "raw_json")},
     )
     await session.execute(statement)
 
 
-async def latest_photo_id(session: AsyncSession, item_name: str) -> str | None:
-    return await session.scalar(
-        select(NutritionEntry.photo_file_id)
-        .where(NutritionEntry.item_name == item_name, NutritionEntry.photo_file_id.is_not(None))
-        .order_by(NutritionEntry.recorded_at.desc(), NutritionEntry.id.desc())
-        .limit(1)
-    )
+async def water_extra(session: AsyncSession, day: date) -> int:
+    row = await session.get(WaterLog, day)
+    return row.extra_ml if row else 0
 
 
-async def missing_photo_ids(session: AsyncSession) -> list[str]:
-    stored = select(FoodPhoto.file_id)
-    rows = await session.scalars(
-        select(NutritionEntry.photo_file_id)
-        .where(NutritionEntry.photo_file_id.is_not(None), NutritionEntry.photo_file_id.not_in(stored))
-        .distinct()
-    )
-    return [row for row in rows if row]
+async def water_between(session: AsyncSession, start: date, end: date) -> dict[date, int]:
+    rows = await session.scalars(select(WaterLog).where(WaterLog.day >= start, WaterLog.day <= end))
+    return {row.day: row.extra_ml for row in rows}
 
 
-async def save_photo(session: AsyncSession, file_id: str, mime_type: str, content: bytes) -> bool:
-    if await session.get(FoodPhoto, file_id) is not None:
-        return False
-    session.add(FoodPhoto(file_id=file_id, mime_type=mime_type, content=content, created_at=now_tz()))
-    return True
+async def set_water_extra(session: AsyncSession, day: date, extra_ml: int) -> None:
+    row = await session.get(WaterLog, day)
+    if extra_ml <= 0:
+        if row is not None:
+            await session.delete(row)
+        return
+    if row is None:
+        session.add(WaterLog(day=day, extra_ml=extra_ml, updated_at=now_tz()))
+        return
+    row.extra_ml = extra_ml
+    row.updated_at = now_tz()
 
 
-async def set_photo_for_item(session: AsyncSession, item_name: str, file_id: str) -> int:
-    rows = await session.scalars(select(NutritionEntry).where(NutritionEntry.item_name == item_name))
-    updated = 0
-    for row in rows:
-        if row.photo_file_id != file_id:
-            row.photo_file_id = file_id
-            updated += 1
-    return updated
+async def weight_on(session: AsyncSession, day: date) -> float | None:
+    row = await session.get(WeightLog, day)
+    return row.weight_kg if row else None
+
+
+async def all_weights(session: AsyncSession) -> list[WeightLog]:
+    rows = await session.scalars(select(WeightLog).order_by(WeightLog.day))
+    return list(rows)
+
+
+async def sync_current_weight(session: AsyncSession) -> None:
+    latest = await session.scalar(select(WeightLog).order_by(WeightLog.day.desc()).limit(1))
+    if latest is None:
+        return
+    settings = await ensure_settings(session)
+    settings.current_weight_kg = latest.weight_kg
+    settings.updated_at = now_tz()
+
+
+async def all_presets(session: AsyncSession) -> list[Preset]:
+    rows = await session.scalars(select(Preset).order_by(Preset.created_at.desc(), Preset.id.desc()))
+    return list(rows)
+
+
+async def dates_with_data(session: AsyncSession) -> set[date]:
+    days = set(await session.scalars(select(NutritionEntry.consumed_date).distinct()))
+    days.update(await session.scalars(select(WaterLog.day)))
+    days.update(await session.scalars(select(WeightLog.day)))
+    return days
 
 
 async def add_log(session: AsyncSession, sync_type: str, status: str, items_processed: int, details: str) -> None:

@@ -8,15 +8,8 @@ class Settings(BaseSettings):
 
     tz: str = "Asia/Qyzylorda"
     database_url: str = "postgresql+asyncpg://nutrition_user:strong_password@localhost:5432/nutrition_db"
-    google_credentials_path: str = "./secrets/credentials.json"
-    gdrive_inbox_folder_id: str = ""
-    gdrive_backups_folder_id: str = ""
-    gdrive_photos_folder_id: str = ""
-    media_dir: str = ""
+    backup_database_url: str = "postgresql+asyncpg://backup_user:backup_password@localhost:5433/nutrition_backups"
     sync_interval_hours: int = 8
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash-lite"
-    gemini_image_model: str = "gemini-2.5-flash-image"
 
 
 @lru_cache

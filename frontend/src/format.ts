@@ -1,103 +1,101 @@
-import type { Zone } from "./types";
+import type { EntryType } from "./types";
 
 export const ZONE = "Asia/Qyzylorda";
 
+const ICONS: [string, string][] = [
+  ["кофе", "☕"],
+  ["чай", "🍵"],
+  ["молок", "🥛"],
+  ["кефир", "🥛"],
+  ["сахар", "🧊"],
+  ["вода", "💧"],
+  ["тилапи", "🐟"],
+  ["рыб", "🐟"],
+  ["рис", "🍚"],
+  ["том ям", "🍲"],
+  ["суп", "🍲"],
+  ["яйц", "🥚"],
+  ["омлет", "🥚"],
+  ["хлеб", "🍞"],
+  ["сыр", "🧀"],
+  ["кур", "🍗"],
+  ["мяс", "🥩"],
+  ["говяд", "🥩"],
+  ["колбас", "🥓"],
+  ["пицц", "🍕"],
+  ["яблок", "🍎"],
+  ["банан", "🍌"],
+  ["салат", "🥗"],
+  ["овсян", "🥣"],
+  ["каш", "🥣"],
+];
+
 export function todayKey(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  return new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
 export function shiftDate(key: string, days: number): string {
   const [year, month, day] = key.split("-").map(Number);
-  const shifted = new Date(Date.UTC(year, month - 1, day + days));
-  return shifted.toISOString().slice(0, 10);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
-export function formatDayLabel(key: string): string {
-  const today = todayKey();
-  const yesterday = shiftDate(today, -1);
-  const pretty = new Intl.DateTimeFormat("ru-RU", {
-    timeZone: ZONE,
-    day: "numeric",
-    month: "short",
-  })
-    .format(new Date(`${key}T12:00:00+05:00`))
-    .replace(".", "");
-  if (key === today) return `Сегодня, ${pretty}`;
-  if (key === yesterday) return `Вчера, ${pretty}`;
-  return pretty;
+export function shiftMonth(month: string, delta: number): string {
+  const [year, number] = month.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, number - 1 + delta, 1));
+  return shifted.toISOString().slice(0, 7);
+}
+
+export function monthDays(month: string): string[] {
+  const [year, number] = month.split("-").map(Number);
+  const count = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return Array.from({ length: count }, (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`);
+}
+
+export function firstWeekday(month: string): number {
+  const [year, number] = month.split("-").map(Number);
+  return (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7;
 }
 
 export function formatTime(iso: string): string {
-  return new Intl.DateTimeFormat("ru-RU", {
-    timeZone: ZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  })
-    .format(new Date(iso))
-    .replace(/\u202f/g, "");
+  return new Intl.DateTimeFormat("ru-RU", { timeZone: ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 }
 
 export function formatStamp(iso: string): string {
-  return new Intl.DateTimeFormat("ru-RU", {
-    timeZone: ZONE,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return new Intl.DateTimeFormat("ru-RU", { timeZone: ZONE, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 }
 
-export function formatNumber(value: number, digits = 1): string {
+export function ru(value: number, digits = 0): string {
   return value.toLocaleString("ru-RU", { maximumFractionDigits: digits });
 }
 
-export function macrosLabel(protein: number, fat: number, carbs: number): string {
-  return `Б ${formatNumber(protein)} г · Ж ${formatNumber(fat)} г · У ${formatNumber(carbs)} г`;
+export function hpColor(pct: number): string {
+  if (pct < 0.45) return "#c94a3d";
+  if (pct < 0.75) return "#e06a3b";
+  if (pct < 0.92) return "#e5b832";
+  return "#7be06c";
 }
 
-export function photoSrc(fileId: string | null | undefined): string | null {
-  if (!fileId) return null;
-  if (fileId.startsWith("dev:")) return `/dev-photos/${encodeURIComponent(fileId.slice(4))}`;
-  return `/api/photos/${encodeURIComponent(fileId)}`;
+export function iconFor(name: string, type: EntryType): string {
+  const lower = name.toLowerCase();
+  const hit = ICONS.find(([key]) => lower.includes(key));
+  if (hit) return hit[1];
+  return type === "drink" ? "🥤" : "🍽️";
 }
 
-export function per100Label(entryType: "food" | "drink"): string {
-  return entryType === "drink" ? "на 100 мл" : "на 100 г";
-}
-
-export function timesLabel(count: number): string {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} раза`;
-  return `${count} раз`;
-}
-
-export function zoneColor(zone: Zone): string {
-  if (zone === "warning") return "#F59E0B";
-  if (zone === "over") return "#EF4444";
-  return "#10B981";
-}
-
-export function zoneLabel(zone: Zone): string {
-  if (zone === "warning") return "близко к потолку";
-  if (zone === "over") return "лимит превышен";
-  return "в дефиците";
+export function parseNumber(value: string): number {
+  if (!value.trim()) return 0;
+  const parsed = Number(value.replace(",", "."));
+  if (!Number.isFinite(parsed) || parsed < 0) throw new Error("Числа должны быть нулём или больше");
+  return parsed;
 }
 
 export function syncTypeLabel(syncType: string): string {
   const labels: Record<string, string> = {
-    scheduled_inbox: "Плановая проверка Inbox",
-    manual_inbox: "Ручная проверка Inbox",
-    backup_push: "Выгрузка бэкапа",
-    disaster_restore: "Восстановление из Backups",
-    quick_entry: "Быстрый ввод",
+    json_import: "Импорт JSON",
+    manual_backup: "Ручной бэкап",
+    scheduled_backup: "Плановый бэкап",
+    backup_push: "Обновление зеркала",
+    disaster_restore: "Восстановление из резерва",
   };
   return labels[syncType] ?? syncType;
 }
