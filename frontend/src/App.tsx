@@ -78,6 +78,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
   const [snack, setSnack] = useState<Snack | null>(null);
   const toastTimer = useRef<number>();
   const pending = useRef<PendingDelete | null>(null);
+  const returnTab = useRef<Tab>("journal");
 
   useEffect(() => {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -122,6 +123,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
 
   function goTo(next: Tab) {
     if (next !== "settings") setSettingsFocus(null);
+    if (next === "chat" && tab !== "chat") returnTab.current = tab;
     setTab(next);
   }
 
@@ -152,9 +154,9 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
         </div>
       )}
       <div className={`toast${toastShown ? " show" : ""}`}>{toastText}</div>
-      <main className="app">
+      {tab === "chat" && <ChatTab {...shared} onClose={() => goTo(returnTab.current)} />}
+      <main className="app" hidden={tab === "chat"}>
         {tab === "journal" && <JournalTab {...shared} addIntent={addFoodIntent} clearAddIntent={() => setAddFoodIntent(false)} />}
-        {tab === "chat" && <ChatTab {...shared} />}
         {tab === "presets" && <PresetsTab {...shared} />}
         {tab === "analytics" && (
           <AnalyticsTab {...shared} range={prefs.chartRange} setRange={(chartRange) => setPrefs({ ...prefs, chartRange })} />
@@ -169,7 +171,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
           <div className="snackbar-timer" style={{ animationDuration: `${UNDO_MS}ms` }} />
         </div>
       )}
-      <BottomNav tab={tab} onChange={goTo} />
+      {tab !== "chat" && <BottomNav tab={tab} onChange={goTo} />}
     </>
   );
 }

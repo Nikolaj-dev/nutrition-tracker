@@ -96,6 +96,7 @@ export const api = {
   applyPreset: (id: number, date: string) => request<Entry>(`/api/presets/${id}/apply`, json("POST", { date })),
   backupNow: () => request<SyncAction>("/api/sync/now", { method: "POST" }),
   restoreAll: () => request<SyncAction>("/api/sync/restore-all", { method: "POST" }),
+  restoreDrive: () => request<SyncAction>("/api/sync/restore-drive", { method: "POST" }),
   syncStatus: () => request<SyncStatus>("/api/sync/status"),
   devReset: () => request<SyncAction>("/api/dev/reset", { method: "POST" }),
 };

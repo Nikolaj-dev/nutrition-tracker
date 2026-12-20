@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "rea
 import type { Shared } from "../App";
 import { api, isDevMode, messageOf, setDevMode } from "../api";
 import { formatStamp, ru, syncTypeLabel } from "../format";
-import type { Settings, SettingsSection, SyncStatus } from "../types";
+import type { Settings, SettingsSection, SyncAction, SyncStatus } from "../types";
 import { Icon } from "./Icons";
 
 const SAMPLE = `{
@@ -21,54 +21,110 @@ const SAMPLE = `{
   "fiber": 0
 }`;
 
-const GOAL_FIELDS: { key: keyof Omit<Settings, "updated_at" | "current_weight_kg">; label: string }[] = [
-  { key: "calorie_corridor_min", label: "Норма от, HP" },
-  { key: "daily_calorie_target", label: "Норма до (лимит), HP" },
-  { key: "maintenance_calories", label: "Поддержание, ккал" },
-  { key: "daily_water_target_ml", label: "Вода, мл" },
-  { key: "protein_target_g", label: "Белки, г" },
-  { key: "fat_target_g", label: "Жиры, г" },
-  { key: "carbs_target_g", label: "Углеводы, г" },
-  { key: "fiber_target_g", label: "Клетчатка, г" },
+type GoalKey = keyof Omit<Settings, "updated_at" | "current_weight_kg">;
+type GoalField = { key: GoalKey; label: string; unit: string; color?: string };
+
+const GOAL_GROUPS: { title: string; fields: GoalField[] }[] = [
+  {
+    title: "Калории",
+    fields: [
+      { key: "calorie_corridor_min", label: "Норма от", unit: "HP" },
+      { key: "daily_calorie_target", label: "Лимит", unit: "HP" },
+      { key: "maintenance_calories", label: "Поддержание", unit: "ккал" },
+      { key: "daily_water_target_ml", label: "Вода", unit: "мл", color: "var(--water)" },
+    ],
+  },
+  {
+    title: "БЖУ и клетчатка",
+    fields: [
+      { key: "protein_target_g", label: "Белки", unit: "г", color: "var(--protein)" },
+      { key: "fat_target_g", label: "Жиры", unit: "г", color: "var(--fat)" },
+      { key: "carbs_target_g", label: "Углеводы", unit: "г", color: "var(--carb)" },
+      { key: "fiber_target_g", label: "Клетчатка", unit: "г", color: "var(--fiber)" },
+    ],
+  },
 ];
+const GOAL_FIELDS = GOAL_GROUPS.flatMap((group) => group.fields);
 
-type Report = { ok: boolean; text: string };
+type Goals = Record<GoalKey, string>;
+type Report = { section: SettingsSection; ok: boolean; text: string };
+type Restore = "backup" | "drive";
+type Health = "ok" | "warn" | "error" | "off";
 
-function driveLabel(status: SyncStatus | null): string {
-  if (!status) return "—";
-  const drive = status.drive;
-  if (!drive.enabled) return "не настроен";
-  if (drive.last_error) return drive.pending_days ? `ошибка, в очереди ${drive.pending_days} дн.` : "ошибка";
-  if (drive.pending_days) return `выгружается: ${drive.pending_days} дн.`;
-  return drive.last_success_at ? formatStamp(drive.last_success_at) : "ждёт первой выгрузки";
+const RESTORE_TEXT: Record<Restore, { title: string; text: string }> = {
+  backup: {
+    title: "Восстановить из резервной базы?",
+    text: "Текущие записи, вода и вес будут удалены и собраны заново из зеркал резервной базы на сервере. Пресеты и цели тоже возьмутся из неё.",
+  },
+  drive: {
+    title: "Восстановить с Google Drive?",
+    text: "Текущие записи, вода и вес будут удалены и собраны заново из файлов в папке бэкапов на Google Drive. Пресеты и цели тоже возьмутся оттуда, а резервная база обновится под восстановленные данные.",
+  },
+};
+
+function goalsOf(settings: Settings): Goals {
+  return Object.fromEntries(GOAL_FIELDS.map(({ key }) => [key, String(settings[key])])) as Goals;
 }
+
+function goalErrors(goals: Goals): Partial<Record<GoalKey, string>> {
+  const errors: Partial<Record<GoalKey, string>> = {};
+  for (const { key } of GOAL_FIELDS) {
+    const value = Number(goals[key].replace(",", "."));
+    if (goals[key].trim() === "" || !Number.isInteger(value) || value < 0) errors[key] = "целое число ≥ 0";
+  }
+  if (!errors.calorie_corridor_min && !errors.daily_calorie_target && Number(goals.calorie_corridor_min) > Number(goals.daily_calorie_target)) {
+    errors.calorie_corridor_min = "больше лимита";
+  }
+  return errors;
+}
+
+function backupHealth(status: SyncStatus | null): { health: Health; text: string } {
+  if (!status) return { health: "off", text: "—" };
+  if (status.backup_available === false) return { health: "error", text: "недоступна" };
+  if (status.last_backup_status === "error") return { health: "error", text: "ошибка" };
+  return status.last_backup_at ? { health: "ok", text: formatStamp(status.last_backup_at) } : { health: "warn", text: "ещё не было" };
+}
+
+function driveHealth(status: SyncStatus | null): { health: Health; text: string } {
+  if (!status) return { health: "off", text: "—" };
+  const drive = status.drive;
+  if (!drive.enabled) return { health: "off", text: "не настроен" };
+  if (drive.last_error) return { health: "error", text: "ошибка" };
+  if (drive.pending_days) return { health: "warn", text: `в очереди ${drive.pending_days} дн.` };
+  return drive.last_success_at ? { health: "ok", text: formatStamp(drive.last_success_at) } : { health: "warn", text: "ждёт выгрузки" };
+}
+
 type Props = Shared & { focus: SettingsSection | null };
 
 export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
-  const [open, setOpen] = useState<Set<SettingsSection>>(() => new Set([focus ?? "goals"]));
+  const [open, setOpen] = useState<Set<SettingsSection>>(() => new Set(focus ? [focus] : []));
   const [text, setText] = useState("");
   const [busy, setBusy] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [showFormat, setShowFormat] = useState(false);
-  const [goals, setGoals] = useState<Record<string, string> | null>(null);
+  const [showLog, setShowLog] = useState(false);
+  const [saved, setSaved] = useState<Goals | null>(null);
+  const [goals, setGoals] = useState<Goals | null>(null);
   const [status, setStatus] = useState<SyncStatus | null>(null);
-  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState<Restore | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const devMode = isDevMode();
 
-  async function loadSystem() {
+  async function loadSystem(resetGoals = false) {
     try {
       const [settings, syncStatus] = await Promise.all([api.settings(), api.syncStatus()]);
-      setGoals(Object.fromEntries(GOAL_FIELDS.map(({ key }) => [key, String(settings[key])])));
+      const fresh = goalsOf(settings);
+      setSaved(fresh);
+      setGoals((current) => (current && !resetGoals ? current : fresh));
       setStatus(syncStatus);
     } catch (reason) {
-      setReport({ ok: false, text: messageOf(reason, "Не удалось загрузить настройки") });
+      setReport({ section: "goals", ok: false, text: messageOf(reason, "Не удалось загрузить настройки") });
     }
   }
 
   useEffect(() => {
-    void loadSystem();
+    void loadSystem(true);
   }, []);
 
   useEffect(() => {
@@ -84,6 +140,11 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
       else next.add(section);
       return next;
     });
+  }
+
+  function openSection(section: SettingsSection) {
+    setOpen((current) => new Set(current).add(section));
+    requestAnimationFrame(() => document.getElementById(`settings-${section}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   async function importDocuments(documents: { name: string; body: string }[]) {
@@ -108,7 +169,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
         lines.push(`${doc.name}: ${messageOf(reason, "не удалось записать")}`);
       }
     }
-    setReport({ ok, text: lines.join("\n") });
+    setReport({ section: "import", ok, text: lines.join("\n") });
     if (total > 0) {
       toast(`Записано в базу: ${total}`);
       const days = [...touched].sort();
@@ -132,37 +193,44 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
     void importFiles(event.dataTransfer.files);
   }
 
+  const errors = goals ? goalErrors(goals) : {};
+  const dirty = !!goals && !!saved && GOAL_FIELDS.some(({ key }) => goals[key].trim() !== saved[key]);
+  const valid = Object.keys(errors).length === 0;
+
   async function saveGoals() {
-    if (!goals) return;
+    if (!goals || !valid) return;
     setBusy("goals");
     try {
-      const body: Record<string, number> = {};
-      for (const { key, label } of GOAL_FIELDS) {
-        const value = Number(goals[key].replace(",", "."));
-        if (!Number.isInteger(value) || value < 0) throw new Error(`${label}: нужно целое число`);
-        body[key] = value;
-      }
-      await api.patchSettings(body);
+      await api.patchSettings(Object.fromEntries(GOAL_FIELDS.map(({ key }) => [key, Number(goals[key])])));
       toast("Цели сохранены");
-      await loadSystem();
+      setReport(null);
+      await loadSystem(true);
     } catch (reason) {
-      setReport({ ok: false, text: messageOf(reason, "Не удалось сохранить цели") });
+      setReport({ section: "goals", ok: false, text: messageOf(reason, "Не удалось сохранить цели") });
     } finally {
       setBusy("");
     }
   }
 
-  async function runBackup() {
-    setBusy("backup");
+  async function runAction(kind: string, action: () => Promise<SyncAction>, success: string, failure: string) {
+    setBusy(kind);
+    setReport(null);
     try {
-      const result = await api.backupNow();
-      setReport({ ok: result.status === "success", text: result.details });
+      const result = await action();
+      setReport({ section: "backup", ok: result.status === "success", text: result.details });
+      if (result.status === "success") toast(success);
       await loadSystem();
     } catch (reason) {
-      setReport({ ok: false, text: messageOf(reason, "Бэкап не выполнен") });
+      setReport({ section: "backup", ok: false, text: messageOf(reason, failure) });
     } finally {
       setBusy("");
     }
+  }
+
+  function runRestore(source: Restore) {
+    setConfirmRestore(null);
+    if (source === "drive") void runAction("restore-drive", api.restoreDrive, "История восстановлена с Google Drive", "Восстановление не выполнено");
+    else void runAction("restore", api.restoreAll, "История восстановлена", "Восстановление не выполнено");
   }
 
   function toggleDevMode() {
@@ -177,150 +245,138 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
       toast(result.details);
       await loadSystem();
     } catch (reason) {
-      setReport({ ok: false, text: messageOf(reason, "Не удалось пересоздать тестовые данные") });
+      setReport({ section: "dev", ok: false, text: messageOf(reason, "Не удалось пересоздать тестовые данные") });
     } finally {
       setBusy("");
     }
   }
 
-  async function runRestore() {
-    setConfirmRestore(false);
-    setBusy("restore");
-    try {
-      const result = await api.restoreAll();
-      setReport({ ok: result.status === "success", text: result.details });
-      if (result.status === "success") toast("История восстановлена");
-      await loadSystem();
-    } catch (reason) {
-      setReport({ ok: false, text: messageOf(reason, "Восстановление не выполнено") });
-    } finally {
-      setBusy("");
-    }
-  }
-
-  const section = (id: SettingsSection, title: string, hint: string, body: ReactNode) => (
-    <Accordion id={id} title={title} hint={hint} open={open.has(id)} onToggle={() => toggle(id)}>
-      {body}
-    </Accordion>
-  );
+  const backup = backupHealth(status);
+  const drive = driveHealth(status);
+  const reportFor = (section: SettingsSection) =>
+    report?.section === section && <div className={`detail-box ${report.ok ? "ok" : "error"} pre-line`}>{report.text}</div>;
+  const goalSummary = saved
+    ? `${ru(Number(saved.calorie_corridor_min))}–${ru(Number(saved.daily_calorie_target))} HP · вода ${ru(Number(saved.daily_water_target_ml))} мл`
+    : "коридор HP, вода, БЖУ";
+  const backupSummary = devMode ? "в DEV-режиме не используются" : `база: ${backup.text} · Drive: ${drive.text}`;
+  const logs = status?.recent_logs ?? [];
 
   return (
-    <section>
+    <section className="settings">
       <div className="section-head"><h2 className="section-title">Настройки</h2></div>
 
-      {report && (
-        <div className={`detail-box ${report.ok ? "ok" : "error"}`} style={{ marginBottom: 10, whiteSpace: "pre-line" }}>
-          {report.text}
+      <div className="stat-tiles">
+        <div className="stat-tile">
+          <span className="stat-label">Записей</span>
+          <span className="stat-value">{status ? ru(status.entries_count) : "—"}</span>
         </div>
-      )}
+        <button type="button" className={`stat-tile ${devMode ? "off" : backup.health}`} onClick={() => openSection("backup")}>
+          <span className="stat-label"><i className="dot" />Резервная база</span>
+          <span className="stat-value small">{devMode ? "DEV" : backup.text}</span>
+        </button>
+        <button type="button" className={`stat-tile ${devMode ? "off" : drive.health}`} onClick={() => openSection("backup")}>
+          <span className="stat-label"><i className="dot" />Google Drive</span>
+          <span className="stat-value small">{devMode ? "DEV" : drive.text}</span>
+        </button>
+      </div>
 
-      {section(
-        "goals",
-        "Цели и нормы",
-        "коридор HP, вода, БЖУ",
-        <>
-          <div className="goal-grid">
-            {GOAL_FIELDS.map(({ key, label }) => (
-              <label key={key} className="goal-field">
-                <span className="goal-label">{label}</span>
-                <input
-                  className="form-input"
-                  inputMode="numeric"
-                  value={goals?.[key] ?? ""}
-                  onChange={(event) => setGoals((current) => current && { ...current, [key]: event.target.value })}
-                />
-              </label>
-            ))}
-          </div>
-          <button type="button" className="btn-primary wide" disabled={!goals || busy !== ""} onClick={() => void saveGoals()}>
-            {busy === "goals" ? "Сохраняю…" : "Сохранить цели"}
-          </button>
-        </>,
-      )}
-
-      {section(
-        "import",
-        "Импорт данных (JSON)",
-        "файл или вставка текста",
-        <>
-          <button type="button" className="fold-btn" onClick={() => setShowFormat(!showFormat)}>
-            {showFormat ? "Скрыть формат" : "Формат файла"}
-          </button>
-          {showFormat && (
-            <div className="detail-box">
-              Один объект, массив объектов или <b>{'{"entries": [...]}'}</b>. Обязательны <b>recorded_at</b>, <b>entry_type</b> (food / drink),{" "}
-              <b>item_name</b> и <b>calories</b>. Если <b>id</b> не указан, он будет создан из времени. Повторный импорт того же файла обновляет записи, а не
-              дублирует их. Для напитков <b>grams_est</b> — это миллилитры, они идут в гидратацию.
-              <div className="code-box">{SAMPLE}</div>
+      <div className="group-title">Питание</div>
+      <Panel id="goals" icon="🎯" title="Цели и нормы" hint={goalSummary} open={open.has("goals")} onToggle={() => toggle("goals")}>
+        {reportFor("goals")}
+        {GOAL_GROUPS.map((group) => (
+          <div key={group.title} className="goal-group">
+            <div className="sub-title">{group.title}</div>
+            <div className="goal-grid">
+              {group.fields.map(({ key, label, unit, color }) => (
+                <label key={key} className={`goal-field${errors[key] ? " invalid" : ""}`}>
+                  <span className="goal-label">
+                    {color && <i className="dot" style={{ background: color }} />}
+                    {label}
+                  </span>
+                  <span className="unit-input">
+                    <input
+                      className="form-input"
+                      inputMode="numeric"
+                      value={goals?.[key] ?? ""}
+                      onChange={(event) => setGoals((current) => current && { ...current, [key]: event.target.value })}
+                    />
+                    <span className="unit">{unit}</span>
+                  </span>
+                  {errors[key] && <span className="field-error">{errors[key]}</span>}
+                </label>
+              ))}
             </div>
-          )}
-          <label
-            className={`drop-zone${dragOver ? " over" : ""}`}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={onDrop}
-          >
-            <span className="drop-ico"><Icon name="json" size={22} /></span>
-            <span className="drop-title">{busy === "import" ? "Записываю…" : "Выбрать JSON-файл"}</span>
-            <span className="drop-sub">или перетащить сюда • можно несколько файлов</span>
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".json,application/json"
-              multiple
-              style={{ display: "none" }}
-              disabled={busy !== ""}
-              onChange={(event) => void importFiles(event.target.files)}
-            />
-          </label>
-          <textarea className="form-input json-area" value={text} onChange={(event) => setText(event.target.value)} placeholder="…или вставьте JSON сюда" />
-          <button
-            type="button"
-            className="btn-primary wide"
-            disabled={busy !== "" || !text.trim()}
-            onClick={() => void importDocuments([{ name: "Вставка", body: text }])}
-          >
-            {busy === "import" ? "Записываю…" : "Записать в базу"}
-          </button>
-        </>,
-      )}
+          </div>
+        ))}
+        {dirty && (
+          <div className="save-bar">
+            <button type="button" className="btn-outline" disabled={busy !== ""} onClick={() => setGoals(saved)}>Отменить</button>
+            <button type="button" className="btn-primary" disabled={busy !== "" || !valid} onClick={() => void saveGoals()}>
+              {busy === "goals" ? "Сохраняю…" : "Сохранить"}
+            </button>
+          </div>
+        )}
+      </Panel>
 
-      {section(
-        "backup",
-        "Резервное копирование",
-        status?.last_backup_at ? `последний бэкап ${formatStamp(status.last_backup_at)}` : "отдельная резервная база",
-        <>
-          <div className="sys-row"><span>Записей в базе</span><span>{status ? ru(status.entries_count) : "—"}</span></div>
-          <div className="sys-row"><span>Дней в зеркале</span><span>{status?.mirrored_days ?? "—"}</span></div>
-          <div className="sys-row">
-            <span>Последний бэкап</span>
-            <span className={status?.last_backup_status === "error" ? "log-err" : ""}>
-              {status?.backup_available === false ? "база недоступна" : status?.last_backup_at ? formatStamp(status.last_backup_at) : "ещё не было"}
+      <div className="group-title">Данные</div>
+      <Panel id="backup" icon="🛡️" title="Резервные копии" hint={backupSummary} open={open.has("backup")} onToggle={() => toggle("backup")}>
+        {reportFor("backup")}
+        {devMode && <div className="detail-box">В DEV-режиме резервная база и Google Drive не используются — выключите DEV, чтобы управлять бэкапами.</div>}
+
+        <div className={`source-card ${backup.health}`}>
+          <div className="source-head">
+            <span className="source-ico">🗄️</span>
+            <span className="source-title">
+              Резервная база
+              <span className="source-sub">отдельная база на сервере, зеркало каждого дня</span>
             </span>
+            <i className="dot big" />
           </div>
-          <div className="sys-row">
-            <span>Последний импорт</span>
-            <span>{status?.last_import_at ? formatStamp(status.last_import_at) : "ещё не было"}</span>
+          <div className="sys-row"><span>Последний бэкап</span><span>{backup.text}</span></div>
+          <div className="sys-row"><span>Дней в зеркале</span><span>{status?.mirrored_days ?? "—"}</span></div>
+        </div>
+
+        <div className={`source-card ${drive.health}`}>
+          <div className="source-head">
+            <span className="source-ico">☁️</span>
+            <span className="source-title">
+              Google Drive
+              <span className="source-sub">папка «Nutrition_Backups»: месяц / неделя / день</span>
+            </span>
+            <i className="dot big" />
           </div>
-          <div className="sys-row">
-            <span>Google Drive</span>
-            <span className={status?.drive.last_error ? "log-err" : ""}>{driveLabel(status)}</span>
-          </div>
-          {status?.drive.last_error && <div className="item-meta log-err">{status.drive.last_error}</div>}
-          {devMode && <div className="item-meta">В DEV-режиме резервная база не используется.</div>}
-          <div className="btn-col">
-            <button type="button" className="btn-outline wide" disabled={busy !== "" || devMode} onClick={() => void runBackup()}>
-              {busy === "backup" ? "Выгружаю…" : "Выгрузить бэкап сейчас"}
-            </button>
-            <button type="button" className="btn-sm wide danger" disabled={busy !== "" || devMode} onClick={() => setConfirmRestore(true)}>
-              {busy === "restore" ? "Восстанавливаю…" : "Восстановить всю историю из резерва"}
-            </button>
-          </div>
+          <div className="sys-row"><span>Последняя выгрузка</span><span>{status?.drive.last_success_at ? formatStamp(status.drive.last_success_at) : drive.text}</span></div>
+          {!!status?.drive.pending_days && <div className="sys-row"><span>В очереди</span><span>{status.drive.pending_days} дн.</span></div>}
+          {status?.drive.last_error && <div className="field-error">{status.drive.last_error}</div>}
+        </div>
+
+        <button
+          type="button"
+          className="btn-primary wide"
+          disabled={busy !== "" || devMode}
+          onClick={() => void runAction("backup", api.backupNow, "Бэкап выполнен", "Бэкап не выполнен")}
+        >
+          {busy === "backup" ? "Выгружаю…" : "Сделать бэкап сейчас"}
+        </button>
+        <div className="item-meta center">Обновит резервную базу и выгрузит все дни на Google Drive. Плановый бэкап — каждые 8 часов.</div>
+
+        <div className="sub-title">Восстановление</div>
+        <div className="restore-grid">
+          <button type="button" className="btn-sm danger" disabled={busy !== "" || devMode} onClick={() => setConfirmRestore("backup")}>
+            {busy === "restore" ? "Восстанавливаю…" : "Из резервной базы"}
+          </button>
+          <button type="button" className="btn-sm danger" disabled={busy !== "" || devMode || !status?.drive.enabled} onClick={() => setConfirmRestore("drive")}>
+            {busy === "restore-drive" ? "Читаю Drive…" : "С Google Drive"}
+          </button>
+        </div>
+
+        <button type="button" className="fold-row" onClick={() => setShowLog(!showLog)} aria-expanded={showLog}>
+          <span>История операций{logs.length ? ` (${logs.length})` : ""}</span>
+          <span className={`acc-chevron${showLog ? " up" : ""}`}><Icon name="chevron" size={14} /></span>
+        </button>
+        {showLog && (
           <div className="card-list">
-            {(status?.recent_logs ?? []).map((log) => (
+            {logs.map((log) => (
               <div key={log.id} className="log-row">
                 <div className="log-head">
                   <span>{syncTypeLabel(log.sync_type)}</span>
@@ -330,55 +386,92 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
                 {log.details && <div className="item-meta">{log.details}</div>}
               </div>
             ))}
-            {status && status.recent_logs.length === 0 && <div className="item-meta">Операций пока не было.</div>}
+            {status && logs.length === 0 && <div className="item-meta">Операций пока не было.</div>}
           </div>
-        </>,
-      )}
+        )}
+      </Panel>
 
-      {section(
-        "account",
-        "Аккаунт",
-        logout ? "вход по логину и паролю" : "вход без пароля",
-        logout ? (
+      <Panel id="import" icon="📥" title="Импорт JSON" hint={status?.last_import_at ? `последний ${formatStamp(status.last_import_at)}` : "файл или вставка текста"} open={open.has("import")} onToggle={() => toggle("import")}>
+        {reportFor("import")}
+        <label
+          className={`drop-zone${dragOver ? " over" : ""}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={onDrop}
+        >
+          <span className="drop-ico"><Icon name="json" size={22} /></span>
+          <span className="drop-title">{busy === "import" ? "Записываю…" : "Выбрать JSON-файл"}</span>
+          <span className="drop-sub">или перетащить сюда • можно несколько файлов</span>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".json,application/json"
+            multiple
+            style={{ display: "none" }}
+            disabled={busy !== ""}
+            onChange={(event) => void importFiles(event.target.files)}
+          />
+        </label>
+        <textarea className="form-input json-area" value={text} onChange={(event) => setText(event.target.value)} placeholder="…или вставьте JSON сюда" />
+        {text.trim() && (
+          <button type="button" className="btn-primary wide" disabled={busy !== ""} onClick={() => void importDocuments([{ name: "Вставка", body: text }])}>
+            {busy === "import" ? "Записываю…" : "Записать в базу"}
+          </button>
+        )}
+        <button type="button" className="fold-btn" onClick={() => setShowFormat(!showFormat)}>
+          {showFormat ? "Скрыть формат" : "Какой формат файла?"}
+        </button>
+        {showFormat && (
+          <div className="detail-box">
+            Один объект, массив объектов или <b>{'{"entries": [...]}'}</b>. Обязательны <b>recorded_at</b>, <b>entry_type</b> (food / drink),{" "}
+            <b>item_name</b> и <b>calories</b>. Если <b>id</b> не указан, он будет создан из времени. Повторный импорт того же файла обновляет записи, а не
+            дублирует их. Для напитков <b>grams_est</b> — это миллилитры, они идут в гидратацию.
+            <div className="code-box">{SAMPLE}</div>
+          </div>
+        )}
+      </Panel>
+
+      <div className="group-title">Приложение</div>
+      <Panel id="account" icon="👤" title="Аккаунт" hint={logout ? "вход по логину и паролю" : "вход без пароля"} open={open.has("account")} onToggle={() => toggle("account")}>
+        {logout ? (
           <button type="button" className="btn-outline wide" onClick={logout}>Выйти из аккаунта</button>
         ) : (
           <div className="item-meta">Аутентификация отключена на сервере (AUTH_PASSWORD не задан).</div>
-        ),
-      )}
+        )}
+      </Panel>
 
-      {section(
-        "dev",
-        "DEV-режим",
-        devMode ? "включён · тестовые данные" : "выключен",
-        <>
-          <div className="item-meta" style={{ marginTop: 0 }}>
-            {devMode
-              ? "Показываются тестовые данные за месяц. Настоящие записи и резервная база не затрагиваются."
-              : "Покажет тестовые данные за месяц вместо настоящих. Настоящие записи останутся нетронутыми."}
-          </div>
-          <div className="btn-col">
-            <button type="button" className={devMode ? "btn-outline wide" : "btn-primary wide"} onClick={toggleDevMode}>
-              {devMode ? "Выключить DEV-режим" : "Включить DEV-режим"}
+      <div id="settings-dev" className={`panel switch-panel${devMode ? " on" : ""}`}>
+        <div className="panel-head static">
+          <span className="panel-ico">🧪</span>
+          <span className="panel-text">
+            <span className="panel-title">DEV-режим</span>
+            <span className="panel-hint">{devMode ? "тестовые данные за месяц, настоящие не тронуты" : "показать тестовые данные вместо настоящих"}</span>
+          </span>
+          <button type="button" role="switch" aria-checked={devMode} aria-label="DEV-режим" className={`switch${devMode ? " on" : ""}`} onClick={toggleDevMode}>
+            <i />
+          </button>
+        </div>
+        {devMode && (
+          <div className="panel-body">
+            {reportFor("dev")}
+            <button type="button" className="btn-outline wide" disabled={busy !== ""} onClick={() => void resetDevData()}>
+              {busy === "dev" ? "Пересоздаю…" : "Пересоздать тестовые данные"}
             </button>
-            {devMode && (
-              <button type="button" className="btn-outline wide" disabled={busy !== ""} onClick={() => void resetDevData()}>
-                {busy === "dev" ? "Пересоздаю…" : "Пересоздать тестовые данные"}
-              </button>
-            )}
           </div>
-        </>,
-      )}
+        )}
+      </div>
 
       {confirmRestore && (
         <div className="modal-backdrop">
           <div className="modal-card">
-            <h3 className="section-title">Заменить локальную базу?</h3>
-            <p className="modal-text">
-              Текущие записи, вода и вес будут удалены и собраны заново из зеркал резервной базы. Пресеты и цели тоже возьмутся из резерва.
-            </p>
+            <h3 className="section-title">{RESTORE_TEXT[confirmRestore].title}</h3>
+            <p className="modal-text">{RESTORE_TEXT[confirmRestore].text}</p>
             <div className="modal-actions">
-              <button type="button" className="btn-outline wide" onClick={() => setConfirmRestore(false)}>Отмена</button>
-              <button type="button" className="btn-sm wide danger" onClick={() => void runRestore()}>Восстановить</button>
+              <button type="button" className="btn-outline wide" onClick={() => setConfirmRestore(null)}>Отмена</button>
+              <button type="button" className="btn-sm wide danger" onClick={() => runRestore(confirmRestore)}>Восстановить</button>
             </div>
           </div>
         </div>
@@ -387,19 +480,20 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
   );
 }
 
-type AccordionProps = { id: SettingsSection; title: string; hint: string; open: boolean; onToggle: () => void; children: ReactNode };
+type PanelProps = { id: SettingsSection; icon: string; title: string; hint: string; open: boolean; onToggle: () => void; children: ReactNode };
 
-function Accordion({ id, title, hint, open, onToggle, children }: AccordionProps) {
+function Panel({ id, icon, title, hint, open, onToggle, children }: PanelProps) {
   return (
-    <div id={`settings-${id}`} className={`acc${open ? " open" : ""}`}>
-      <button type="button" className="acc-head" aria-expanded={open} onClick={onToggle}>
-        <span>
-          <span className="acc-title">{title}</span>
-          <span className="acc-hint">{hint}</span>
+    <div id={`settings-${id}`} className={`panel${open ? " open" : ""}`}>
+      <button type="button" className="panel-head" aria-expanded={open} onClick={onToggle}>
+        <span className="panel-ico">{icon}</span>
+        <span className="panel-text">
+          <span className="panel-title">{title}</span>
+          <span className="panel-hint">{hint}</span>
         </span>
         <span className="acc-chevron"><Icon name="chevron" size={16} /></span>
       </button>
-      {open && <div className="acc-body">{children}</div>}
+      {open && <div className="panel-body">{children}</div>}
     </div>
   );
 }

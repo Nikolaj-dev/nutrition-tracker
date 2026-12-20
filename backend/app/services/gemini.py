@@ -11,7 +11,14 @@ from app.schemas.nutrition import EntryCreate
 
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 HISTORY_LIMIT = 12
+REFERENCE_LIMIT = 60
 GOOGLE_API = "https://generativelanguage.googleapis.com/"
+
+PER_100 = ("kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "fiber_100g")
+MAX_KCAL_100G = 900.0
+MAX_MACRO_100G = 100.0
+MISMATCH_RATIO = 0.2
+MIN_DEV_PCT, MAX_DEV_PCT = 5.0, 60.0
 
 ENTRY_SCHEMA = {
     "type": "OBJECT",
@@ -20,15 +27,15 @@ ENTRY_SCHEMA = {
         "item_name": {"type": "STRING"},
         "amount_text": {"type": "STRING"},
         "time": {"type": "STRING", "description": "HH:MM, если пользователь указал время приёма; иначе пустая строка"},
-        "grams_est": {"type": "NUMBER"},
-        "calories": {"type": "NUMBER"},
-        "calories_dev": {"type": "NUMBER"},
-        "protein": {"type": "NUMBER"},
-        "fat": {"type": "NUMBER"},
-        "carbs": {"type": "NUMBER"},
-        "fiber": {"type": "NUMBER"},
+        "grams_est": {"type": "NUMBER", "description": "вес порции в граммах, для напитков — объём в мл"},
+        "kcal_100g": {"type": "NUMBER", "description": "ккал на 100 г продукта в том виде, в каком его съели"},
+        "protein_100g": {"type": "NUMBER"},
+        "fat_100g": {"type": "NUMBER"},
+        "carbs_100g": {"type": "NUMBER"},
+        "fiber_100g": {"type": "NUMBER"},
+        "uncertainty_pct": {"type": "NUMBER", "description": "погрешность оценки порции и состава, %"},
     },
-    "required": ["entry_type", "item_name", "amount_text", "time", "grams_est", "calories", "calories_dev", "protein", "fat", "carbs", "fiber"],
+    "required": ["entry_type", "item_name", "amount_text", "time", "grams_est", *PER_100, "uncertainty_pct"],
 }
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -38,19 +45,19 @@ RESPONSE_SCHEMA = {
 
 INSTRUCTION = """Ты — ассистент дневника питания «Хроники выживания». Пользователь пишет по-русски, что съел или выпил, иногда присылает фото.
 
-Задача: оценить каждую позицию и вернуть JSON по схеме.
-- entries — только НОВЫЕ позиции из последнего сообщения пользователя. Прошлые сообщения — контекст, их не повторяй. Цифры из прошлых ответов не копируй — каждый раз считай заново.
+Задача: разобрать сообщение на позиции и вернуть JSON по схеме. Калории и БЖУ порции приложение посчитает само — от тебя нужны вес порции и состав на 100 г.
+- entries — только НОВЫЕ позиции из последнего сообщения пользователя. Прошлые сообщения — контекст, их не повторяй.
 - Сложное блюдо можно записать одной позицией, но напиток с добавками раздели: «Кофе с молоком, 2 сахара» → кофе, молоко, сахар.
 - entry_type: "drink" для напитков (вода, чай, кофе, молоко, кефир, сок), иначе "food". Супы — "food".
-- grams_est: оценка веса в граммах, для напитков — объём в мл.
-- calories в ккал. Считай от калорийности на 100 г готового продукта по справочникам (USDA, Скурихин): calories = ккал/100 г × grams_est / 100. Если вид приготовления не назван, бери самый обычный (грудка — отварная/жареная без панировки, гречка — отварная). Не занижай.
-- Белки, жиры, углеводы должны сходиться с калориями: 4×Б + 9×Ж + 4×У ≈ calories.
-- calories_dev — честная погрешность оценки в ккал (по фото больше, по точным граммам меньше).
-- protein, fat, carbs, fiber — граммы, числа с точностью до 0.1.
+- grams_est: вес порции в граммах (для напитков — мл). Если вес не назван, оцени по типичной порции или по фото: 1 яйцо ≈ 55 г, кусочек сахара ≈ 5 г, чайная ложка ≈ 5 г, столовая ≈ 15 г.
+- kcal_100g, protein_100g, fat_100g, carbs_100g, fiber_100g — состав на 100 г продукта по справочникам (USDA, Скурихин) именно в готовом виде: отварная гречка, а не сухая крупа. Если способ приготовления не назван, бери самый обычный.
+- Состав на 100 г должен сходиться: 4×Б + 9×Ж + 4×У ≈ kcal_100g.
+- Если продукт есть в личном справочнике пользователя — используй точно такое же название и его состав.
+- uncertainty_pct — честная погрешность в процентах: точный вес и простой продукт — 5–10, оценка порции на глаз — 15–30, сложное блюдо по фото — 30–50.
 - amount_text — коротко, как в меню: "~250 г", "1 кружка 300 мл", "2 шт".
 - time — "HH:MM", только если пользователь явно назвал время; иначе "".
 - Если в сообщении нет еды (вопрос, приветствие, просьба совета) — entries пустой, а в reply ответь по делу, кратко.
-- reply — одна-две фразы по-русски: что записано и сколько HP суммарно (HP = ккал). Без markdown."""
+- reply — одна короткая фраза по-русски о том, что записано. Цифры калорий для записанного НЕ пиши — их покажет приложение. Без markdown."""
 
 
 class GeminiError(RuntimeError):
@@ -64,9 +71,76 @@ class ChatImage:
 
 
 @dataclass
+class Reference:
+    """A user-saved preset: trusted per-gram values that override Gemini's guess."""
+
+    name: str
+    grams: float
+    calories: float
+    calories_dev: float
+    protein: float
+    fat: float
+    carbs: float
+    fiber: float
+
+
+@dataclass
 class Analysis:
     reply: str
     entries: list[EntryCreate]
+    sources: list[str]
+
+
+def name_key(name: str) -> str:
+    cleaned = "".join(char if char.isalnum() or char == "%" else " " for char in name.lower().replace("ё", "е"))
+    return " ".join(cleaned.split())
+
+
+def reference_note(references: list[Reference]) -> str:
+    if not references:
+        return ""
+    lines = [
+        f"{ref.name}: {round(ref.calories / ref.grams * 100)} ккал, Б {ref.protein / ref.grams * 100:.1f}, "
+        f"Ж {ref.fat / ref.grams * 100:.1f}, У {ref.carbs / ref.grams * 100:.1f} на 100 г"
+        for ref in references[:REFERENCE_LIMIT]
+    ]
+    return "Личный справочник пользователя:\n" + "\n".join(lines)
+
+
+def number(item: dict, key: str, limit: float) -> float:
+    try:
+        value = float(item.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return min(max(value, 0.0), limit)
+
+
+def portion(item: dict, grams: float, reference: Reference | None) -> tuple[dict, str]:
+    """Turns per-100 g values into portion totals; the arithmetic is ours, not the model's."""
+    if reference is not None:
+        scale = grams / reference.grams
+        values = {key: getattr(reference, key) * scale for key in ("calories", "calories_dev", "protein", "fat", "carbs", "fiber")}
+        return {key: round(value, 1) for key, value in values.items()}, "preset"
+    kcal = number(item, "kcal_100g", MAX_KCAL_100G)
+    protein, fat, carbs, fiber = (number(item, key, MAX_MACRO_100G) for key in PER_100[1:])
+    atwater = 4 * protein + 9 * fat + 4 * carbs + 2 * fiber
+    spread, source = 0.0, "estimate"
+    if kcal == 0 and atwater > 0:
+        kcal, source = atwater, "adjusted"
+    elif atwater > 0 and abs(kcal - atwater) > MISMATCH_RATIO * max(kcal, atwater):
+        spread, kcal, source = abs(kcal - atwater) / 2, (kcal + atwater) / 2, "adjusted"
+    dev_pct = min(max(number(item, "uncertainty_pct", 100), MIN_DEV_PCT), MAX_DEV_PCT)
+    factor = grams / 100
+    calories = kcal * factor
+    totals = {
+        "calories": calories,
+        "calories_dev": calories * dev_pct / 100 + spread * factor,
+        "protein": protein * factor,
+        "fat": fat * factor,
+        "carbs": carbs * factor,
+        "fiber": fiber * factor,
+    }
+    return {key: round(value, 1) for key, value in totals.items()}, source
 
 
 def configured() -> bool:
@@ -101,47 +175,64 @@ def build_request(text: str, image: ChatImage | None, history: list[tuple[str, s
     return {
         "system_instruction": {"parts": [{"text": INSTRUCTION}]},
         "contents": contents,
-        "generationConfig": {"responseMimeType": "application/json", "responseSchema": RESPONSE_SCHEMA, "temperature": 0.2},
+        "generationConfig": {"responseMimeType": "application/json", "responseSchema": RESPONSE_SCHEMA, "temperature": 0},
     }
 
 
-def parse_response(body: dict, day: date, fallback_time: datetime) -> Analysis:
+def parse_response(body: dict, day: date, fallback_time: datetime, references: list[Reference] | None = None) -> Analysis:
     try:
         text = "".join(part.get("text", "") for part in body["candidates"][0]["content"]["parts"] if not part.get("thought"))
         data = json.loads(text)
     except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
         reason = body.get("promptFeedback", {}).get("blockReason") if isinstance(body, dict) else None
         raise GeminiError(f"Gemini вернул некорректный ответ{f' ({reason})' if reason else ''}") from exc
+    known = {name_key(ref.name): ref for ref in references or [] if ref.grams > 0}
     entries: list[EntryCreate] = []
+    sources: list[str] = []
     for item in data.get("entries") or []:
         recorded = fallback_time
         time = str(item.get("time") or "")
         if len(time) == 5 and time[2] == ":" and time.replace(":", "").isdigit():
             recorded = fallback_time.replace(hour=int(time[:2]) % 24, minute=int(time[3:]) % 60, second=0)
+        name = str(item.get("item_name") or "Блюдо")[:300]
+        grams = number(item, "grams_est", 100000)
+        reference = known.get(name_key(name))
+        totals, source = portion(item, grams, reference)
         try:
             entries.append(
                 EntryCreate(
                     recorded_at=recorded,
                     consumed_date=day,
                     entry_type=item.get("entry_type", "food"),
-                    item_name=str(item.get("item_name") or "Блюдо")[:300],
+                    item_name=reference.name if reference else name,
                     amount_text=str(item.get("amount_text") or "")[:200],
-                    **{key: max(0.0, float(item.get(key) or 0)) for key in ("grams_est", "calories", "calories_dev", "protein", "fat", "carbs", "fiber")},
+                    grams_est=round(grams, 1),
+                    **totals,
                 )
             )
         except (ValidationError, TypeError, ValueError) as exc:
             raise GeminiError(f"Gemini вернул запись, не прошедшую проверку: {exc}") from exc
+        sources.append(source)
     reply = str(data.get("reply") or "").strip() or ("Записано." if entries else "Не нашёл еды в сообщении.")
-    return Analysis(reply, entries)
+    return Analysis(reply, entries, sources)
 
 
-async def analyze(text: str, image: ChatImage | None, history: list[tuple[str, str]], note: str, day: date, fallback_time: datetime) -> Analysis:
+async def analyze(
+    text: str,
+    image: ChatImage | None,
+    history: list[tuple[str, str]],
+    note: str,
+    day: date,
+    fallback_time: datetime,
+    references: list[Reference] | None = None,
+) -> Analysis:
     if not configured():
         raise GeminiError("Gemini не настроен: задайте GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN (или GEMINI_API_KEY)")
     url, headers = endpoint()
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            response = await client.post(url, json=build_request(text, image, history, note), headers=headers)
+            request = build_request(text, image, history, "\n".join(filter(None, [note, reference_note(references or [])])))
+            response = await client.post(url, json=request, headers=headers)
     except httpx.HTTPError as exc:
         raise GeminiError(f"Нет связи с Gemini: {exc.__class__.__name__}") from exc
     if response.status_code != 200:
@@ -150,4 +241,4 @@ async def analyze(text: str, image: ChatImage | None, history: list[tuple[str, s
         except ValueError:
             message = response.text
         raise GeminiError(f"Gemini ответил {response.status_code}: {str(message)[:300]}")
-    return parse_response(response.json(), day, fallback_time)
+    return parse_response(response.json(), day, fallback_time, references)

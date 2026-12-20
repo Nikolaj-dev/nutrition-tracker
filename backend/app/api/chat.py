@@ -12,10 +12,12 @@ from app.core.timeutil import ZONE, iso_seconds, now_tz, today_in_zone
 from app.db.models import ChatMessage
 from app.db.session import get_session
 from app.services import gemini
+from app.services.repository import all_presets
 
 router = APIRouter()
 
-MAX_IMAGE_BASE64 = 6_000_000
+# Vercel rejects request bodies over 4.5 MB, and the photo travels through the proxy.
+MAX_IMAGE_BASE64 = 4_000_000
 
 
 class ChatImageIn(BaseModel):
@@ -66,16 +68,21 @@ async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depe
     eaten = {"calories": dashboard["eaten_calories"], "protein": dashboard["protein"], "fat": dashboard["fat"], "carbs": dashboard["carbs"]}
     note = gemini.context_note(day, now, dashboard["targets"], eaten)
     image = gemini.ChatImage(body.image.mime_type, body.image.data) if body.image else None
+    references = [
+        gemini.Reference(row.name, row.grams_est, row.calories, row.calories_dev, row.protein, row.fat, row.carbs, row.fiber)
+        for row in await all_presets(session)
+        if row.grams_est > 0
+    ]
 
     try:
-        analysis = await gemini.analyze(text, image, history, note, day, fallback_time)
+        analysis = await gemini.analyze(text, image, history, note, day, fallback_time, references)
     except gemini.GeminiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     items = []
-    for entry in analysis.entries:
+    for entry, source in zip(analysis.entries, analysis.sources):
         raw = await create_entry_row(session, entry)
-        items.append({key: raw[key] for key in ("id", "entry_type", "item_name", "amount_text", "calories", "calories_dev")})
+        items.append({**{key: raw[key] for key in ("id", "entry_type", "item_name", "amount_text", "calories", "calories_dev")}, "source": source})
 
     user = ChatMessage(role="user", text=text, has_photo=image is not None, consumed_date=day, items=[], created_at=now)
     bot = ChatMessage(role="bot", text=analysis.reply, has_photo=False, consumed_date=day, items=items, created_at=now_tz())

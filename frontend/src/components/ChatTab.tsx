@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Shared } from "../App";
 import { api, messageOf } from "../api";
 import { dayMonth, formatTime, iconFor, ru, todayKey } from "../format";
-import type { ChatMessage } from "../types";
+import type { ChatItem, ChatMessage } from "../types";
 import { Icon } from "./Icons";
 
 const MAX_SIDE = 1280;
@@ -32,7 +32,15 @@ async function compressPhoto(file: File): Promise<Photo> {
   return { preview: url, data: url.slice(url.indexOf(",") + 1) };
 }
 
-export function ChatTab({ date, setDate, goTo, toast }: Shared) {
+const SOURCE_LABEL: Record<NonNullable<ChatItem["source"]>, string> = {
+  preset: "из пресета",
+  adjusted: "сверено с БЖУ",
+  estimate: "",
+};
+
+type Props = Shared & { onClose: () => void };
+
+export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [configured, setConfigured] = useState(true);
   const [text, setText] = useState("");
@@ -41,7 +49,23 @@ export function ChatTab({ date, setDate, goTo, toast }: Shared) {
   const [error, setError] = useState("");
   const [listening, setListening] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const Speech = speechClass();
+
+  useEffect(() => {
+    // The system back gesture should close the full-screen chat, not leave the app.
+    if (!window.history.state?.chat) window.history.pushState({ chat: true }, "");
+    const onPop = () => onClose();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${Math.min(field.scrollHeight, 132)}px`;
+  }, [text]);
 
   useEffect(() => {
     api.chatHistory().then(
@@ -57,6 +81,12 @@ export function ChatTab({ date, setDate, goTo, toast }: Shared) {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
   }, [messages, pending, error]);
 
+  function openJournal(day: string) {
+    window.history.replaceState(null, "");
+    setDate(day);
+    goTo("journal");
+  }
+
   async function send(event?: FormEvent) {
     event?.preventDefault();
     const clean = text.trim();
@@ -69,7 +99,6 @@ export function ChatTab({ date, setDate, goTo, toast }: Shared) {
     try {
       const result = await api.chatSend({ text: clean, date, image: draft.photo ? { mime_type: "image/jpeg", data: draft.photo.data } : null });
       setMessages((current) => [...(current ?? []), ...result.messages]);
-      if (result.added) toast(`В журнал добавлено: ${result.added}`);
     } catch (reason) {
       setError(messageOf(reason, "Gemini не ответил"));
       setText(draft.text);
@@ -117,12 +146,15 @@ export function ChatTab({ date, setDate, goTo, toast }: Shared) {
   return (
     <section className="chat-pane">
       <div className="tg-header">
+        <button type="button" className="icon-btn tg-back" aria-label="Назад" onClick={() => (window.history.state?.chat ? window.history.back() : onClose())}>
+          <Icon name="chevron" size={22} />
+        </button>
         <div className="tg-avatar">🧪</div>
         <div className="tg-title">
           <div className="tg-name">Ассистент питания</div>
           <div className={`tg-status${pending ? " typing" : ""}`}>{status}</div>
         </div>
-        <button type="button" className="tg-day" onClick={() => goTo("journal")} title="Записи пойдут в этот день">
+        <button type="button" className="tg-day" onClick={() => openJournal(date)} title="Записи пойдут в этот день">
           → {isToday ? "сегодня" : dayMonth(date)}
         </button>
         {messages && messages.length > 0 && (
@@ -153,15 +185,13 @@ export function ChatTab({ date, setDate, goTo, toast }: Shared) {
                       key={item.id}
                       type="button"
                       className="msg-item-line"
-                      onClick={() => {
-                        setDate(message.date);
-                        goTo("journal");
-                      }}
+                      onClick={() => openJournal(message.date)}
                     >
                       <span>{iconFor(item.item_name, item.entry_type)}</span>
                       <span className="msg-item-name">
                         {item.item_name}
                         {item.amount_text ? ` · ${item.amount_text}` : ""}
+                        {item.source && SOURCE_LABEL[item.source] && <small className={`msg-src ${item.source}`}>{SOURCE_LABEL[item.source]}</small>}
                       </span>
                       <span className="msg-item-hp">
                         {ru(item.calories)} <small>±{ru(item.calories_dev)}</small>
@@ -222,12 +252,20 @@ export function ChatTab({ date, setDate, goTo, toast }: Shared) {
             }}
           />
         </label>
-        <input
+        <textarea
+          ref={input}
           className="tg-input"
+          rows={1}
           placeholder={listening ? "Говорите…" : "Что съели или выпили?"}
           value={text}
           maxLength={2000}
           onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void send();
+            }
+          }}
         />
         {canSend || !Speech ? (
           <button type="submit" className="tg-send-btn" aria-label="Отправить" disabled={!canSend}>

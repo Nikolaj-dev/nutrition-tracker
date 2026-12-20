@@ -381,6 +381,12 @@ async def restore_all(request: Request):
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
+@router.post("/sync/restore-drive")
+async def restore_drive(request: Request):
+    result = await mirror_of(request).restore_from_drive()
+    return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
+
+
 @router.get("/sync/status")
 async def sync_status(request: Request, session: AsyncSession = Depends(get_session)):
     last_import = await latest_log(session, IMPORT_TYPES)

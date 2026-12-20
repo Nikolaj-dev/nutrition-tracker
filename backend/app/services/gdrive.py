@@ -17,6 +17,8 @@ API = "https://www.googleapis.com/drive/v3/files"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 FOLDER = "application/vnd.google-apps.folder"
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+DOWNLOAD_CONCURRENCY = 8
+DOCUMENT_FILES = {"_settings.json": "settings", "_presets.json": "presets"}
 
 
 class DriveError(RuntimeError):
@@ -26,6 +28,15 @@ class DriveError(RuntimeError):
 def day_path(day: date) -> tuple[str, str, str]:
     """Month folder (by the week's start), week folder, file name — as in the original backup layout."""
     return month_cluster(day), week_cluster(day), f"{day.isoformat()}.json"
+
+
+def day_from_name(name: str) -> date | None:
+    if not name.endswith(".json"):
+        return None
+    try:
+        return date.fromisoformat(name[:-5])
+    except ValueError:
+        return None
 
 
 class DriveClient:
@@ -111,6 +122,50 @@ class DriveClient:
         if existing:
             await self._call(client, "DELETE", f"{API}/{existing}")
 
+    async def _list(self, client: httpx.AsyncClient, parent: str) -> list[dict]:
+        files: list[dict] = []
+        page = None
+        while True:
+            params = {"q": f"'{parent}' in parents and trashed = false", "fields": "nextPageToken, files(id, name, mimeType)", "pageSize": 1000}
+            if page:
+                params["pageToken"] = page
+            body = (await self._call(client, "GET", API, params=params)).json()
+            files.extend(body.get("files", []))
+            page = body.get("nextPageToken")
+            if not page:
+                return files
+
+    async def fetch_all(self) -> tuple[dict[date, dict], dict]:
+        """Reads every day file and the shared documents back from the month/week tree."""
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            day_ids: dict[date, str] = {}
+            document_ids: dict[str, str] = {}
+            for item in await self._list(client, self.root_id):
+                if item["mimeType"] != FOLDER:
+                    if item["name"] in DOCUMENT_FILES:
+                        document_ids[DOCUMENT_FILES[item["name"]]] = item["id"]
+                    continue
+                for week in await self._list(client, item["id"]):
+                    if week["mimeType"] != FOLDER:
+                        continue
+                    for file in await self._list(client, week["id"]):
+                        day = day_from_name(file["name"])
+                        if day is not None:
+                            day_ids[day] = file["id"]
+            gate = asyncio.Semaphore(DOWNLOAD_CONCURRENCY)
+
+            async def download(file_id: str):
+                async with gate:
+                    response = await self._call(client, "GET", f"{API}/{file_id}", params={"alt": "media"})
+                    try:
+                        return response.json()
+                    except ValueError as exc:
+                        raise DriveError(f"Файл {file_id} на Drive — не JSON") from exc
+
+            day_payloads = await asyncio.gather(*(download(file_id) for file_id in day_ids.values()))
+            documents = {key: await download(file_id) for key, file_id in document_ids.items()}
+        return dict(zip(day_ids, day_payloads)), documents
+
     async def sync(self, days: dict[date, dict | None], documents: dict) -> int:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             written = 0
@@ -157,6 +212,11 @@ class DriveBackup:
         if self._task:
             self._task.cancel()
             self._task = None
+
+    async def fetch_all(self) -> tuple[dict[date, dict], dict]:
+        if not self.enabled:
+            raise DriveError("Google Drive не настроен на сервере")
+        return await self.client.fetch_all()
 
     def enqueue(self, days: dict[date, dict | None], documents: dict) -> None:
         if not self.enabled:

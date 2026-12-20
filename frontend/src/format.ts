@@ -120,7 +120,8 @@ export function syncTypeLabel(syncType: string): string {
     manual_backup: "Ручной бэкап",
     scheduled_backup: "Плановый бэкап",
     backup_push: "Обновление зеркала",
-    disaster_restore: "Восстановление из резерва",
+    disaster_restore: "Восстановление из резервной базы",
+    drive_restore: "Восстановление с Google Drive",
   };
   return labels[syncType] ?? syncType;
 }

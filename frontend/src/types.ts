@@ -131,7 +131,9 @@ export type SyncStatus = {
 
 export type DriveStatus = { enabled: boolean; last_success_at: string | null; last_error: string; pending_days: number };
 
-export type ChatItem = Pick<Entry, "id" | "entry_type" | "item_name" | "amount_text" | "calories" | "calories_dev">;
+export type ChatItem = Pick<Entry, "id" | "entry_type" | "item_name" | "amount_text" | "calories" | "calories_dev"> & {
+  source?: "preset" | "estimate" | "adjusted";
+};
 
 export type ChatMessage = {
   id: number;

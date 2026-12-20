@@ -84,17 +84,19 @@ class MirrorService:
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         async with self.lock:
-            try:
-                async with SessionLocal() as session:
-                    days = await dates_with_data(session)
-                async with BackupSessionLocal() as backup:
-                    days.update(await backup.scalars(select(DailyMirror.day)))
-            except Exception as exc:
-                result = MirrorResult("error", 0, clip(f"Резервная база недоступна: {exc}"))
-            else:
-                result = await self._push_unlocked(sorted(days))
+            result = await self._push_all_unlocked(to_drive=True)
         await self._log(sync_type, result.status, result.items_processed, result.details)
         return result
+
+    async def _push_all_unlocked(self, to_drive: bool) -> MirrorResult:
+        try:
+            async with SessionLocal() as session:
+                days = await dates_with_data(session)
+            async with BackupSessionLocal() as backup:
+                days.update(await backup.scalars(select(DailyMirror.day)))
+        except Exception as exc:
+            return MirrorResult("error", 0, clip(f"Резервная база недоступна: {exc}"))
+        return await self._push_unlocked(sorted(days), to_drive)
 
     async def scheduled(self) -> None:
         try:
@@ -110,6 +112,32 @@ class MirrorService:
         await self._log("disaster_restore", result.status, result.items_processed, result.details)
         return result
 
+    async def restore_from_drive(self) -> MirrorResult:
+        if dev_mode.get():
+            return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
+        if self.drive is None or not self.drive.enabled:
+            return MirrorResult("error", 0, "Google Drive не настроен на сервере")
+        async with self.lock:
+            result = await self._restore_drive_unlocked()
+        await self._log("drive_restore", result.status, result.items_processed, result.details)
+        return result
+
+    async def _restore_drive_unlocked(self) -> MirrorResult:
+        try:
+            files, documents = await self.drive.fetch_all()
+            days = [parse_mirror(day, payload) for day, payload in sorted(files.items())]
+        except Exception as exc:
+            return MirrorResult("error", 0, clip(f"Не удалось прочитать Google Drive: {exc}"))
+        if not days and not documents:
+            return MirrorResult("error", 0, "На Google Drive нет бэкапов — текущие данные не тронуты")
+        result = await self._apply_restore(days, documents)
+        if result.status == "success":
+            # Drive is now the source of truth, so the backup DB is rebuilt from the restored data.
+            backup = await self._push_all_unlocked(to_drive=False)
+            if backup.status != "success":
+                result.details += f" Резервная база не обновлена: {backup.details}"
+        return result
+
     async def mirror_stats(self) -> tuple[int, datetime | None]:
         if dev_mode.get():
             return 0, None
@@ -118,7 +146,7 @@ class MirrorService:
             latest = await backup.scalar(select(func.max(DailyMirror.generated_at)))
         return int(count or 0), latest
 
-    async def _push_unlocked(self, days: list[date]) -> MirrorResult:
+    async def _push_unlocked(self, days: list[date], to_drive: bool = True) -> MirrorResult:
         if dev_mode.get():
             return MirrorResult("success", 0, DEV_BACKUP_SKIPPED, days, "success", DEV_BACKUP_SKIPPED)
         try:
@@ -138,7 +166,7 @@ class MirrorService:
                     "settings": settings_document(settings),
                     "presets": [preset_document(preset) for preset in await all_presets(session)],
                 }
-            if self.drive is not None:
+            if self.drive is not None and to_drive:
                 self.drive.enqueue(payloads, documents)
             async with BackupSessionLocal() as backup:
                 for day, payload in payloads.items():
@@ -193,7 +221,9 @@ class MirrorService:
             return MirrorResult("error", 0, clip(f"Не удалось прочитать резервную базу: {exc}"))
         if not days and not documents:
             return MirrorResult("error", 0, "Резервная база пуста — текущие данные не тронуты")
+        return await self._apply_restore(days, documents)
 
+    async def _apply_restore(self, days: list[dict], documents: dict) -> MirrorResult:
         entry_count = 0
         try:
             async with SessionLocal() as session:

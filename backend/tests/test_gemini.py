@@ -14,26 +14,58 @@ def reply(data: dict) -> dict:
     return {"candidates": [{"content": {"parts": [{"text": json.dumps(data, ensure_ascii=False)}]}}]}
 
 
-def test_parse_response_builds_validated_entries():
+def item(name: str, grams: float, kcal: float, protein: float, fat: float, carbs: float, fiber: float = 0, **extra) -> dict:
+    return {
+        "entry_type": "food", "item_name": name, "amount_text": f"{grams} г", "time": "", "grams_est": grams,
+        "kcal_100g": kcal, "protein_100g": protein, "fat_100g": fat, "carbs_100g": carbs, "fiber_100g": fiber,
+        "uncertainty_pct": 10, **extra,
+    }
+
+
+def test_parse_response_scales_per_100g_values():
     body = reply(
         {
-            "reply": "Записал кофе с молоком: 95 HP.",
+            "reply": "Записал кофе с молоком.",
             "entries": [
-                {"entry_type": "drink", "item_name": "Кофе", "amount_text": "200 мл", "time": "08:15", "grams_est": 200,
-                 "calories": 5, "calories_dev": 2, "protein": 0.3, "fat": 0, "carbs": 0, "fiber": 0},
-                {"entry_type": "drink", "item_name": "Молоко 3,2%", "amount_text": "100 мл", "time": "", "grams_est": 100,
-                 "calories": 60, "calories_dev": 5, "protein": 3, "fat": 3.2, "carbs": 4.7, "fiber": -1},
+                item("Кофе", 200, 2, 0.2, 0, 0.3, entry_type="drink", time="08:15"),
+                item("Молоко 3,2%", 100, 60, 3, 3.2, 4.7, -1, entry_type="drink"),
+                item("Куриная грудка отварная", 150, 165, 31, 3.6, 0),
             ],
         }
     )
     analysis = parse_response(body, date(2026, 12, 20), NOON)
 
     assert analysis.reply.startswith("Записал")
-    assert [entry.item_name for entry in analysis.entries] == ["Кофе", "Молоко 3,2%"]
-    assert analysis.entries[0].recorded_at.strftime("%H:%M") == "08:15"
-    assert analysis.entries[1].recorded_at == NOON
-    assert analysis.entries[1].fiber == 0
+    coffee, milk, chicken = analysis.entries
+    assert coffee.recorded_at.strftime("%H:%M") == "08:15"
+    assert milk.recorded_at == NOON
+    assert milk.fiber == 0
+    assert chicken.calories == 247.5 and chicken.protein == 46.5
+    assert chicken.calories_dev == 24.8
+    assert analysis.sources == ["estimate", "estimate", "estimate"]
     assert all(entry.consumed_date == date(2026, 12, 20) for entry in analysis.entries)
+
+
+def test_inconsistent_calories_are_reconciled_with_macros():
+    analysis = parse_response(reply({"reply": "", "entries": [item("Гречка", 200, 50, 3.6, 1.1, 20, 2.7)]}), date(2026, 12, 20), NOON)
+
+    entry = analysis.entries[0]
+    assert analysis.sources == ["adjusted"]
+    assert entry.calories == pytest.approx((50 + 109.7) / 2 * 2, abs=0.1)
+    assert entry.calories_dev > 0.1 * entry.calories
+
+
+def test_saved_preset_overrides_gemini_estimate():
+    from app.services.gemini import Reference
+
+    preset = Reference("Кофе с молоком", 300, 90, 5, 4, 4, 6, 0)
+    body = reply({"reply": "", "entries": [item("кофе  с молоком!", 150, 10, 1, 1, 1)]})
+    analysis = parse_response(body, date(2026, 12, 20), NOON, [preset])
+
+    entry = analysis.entries[0]
+    assert analysis.sources == ["preset"]
+    assert entry.item_name == "Кофе с молоком"
+    assert entry.calories == 45 and entry.protein == 2
 
 
 def test_parse_response_without_food_returns_only_reply():
