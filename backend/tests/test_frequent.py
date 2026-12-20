@@ -20,7 +20,7 @@ def entry(name, amount, day, calories, entry_type="food"):
     )
 
 
-def test_groups_by_name_and_portion_and_keeps_latest_values():
+def test_one_card_per_product_with_the_latest_portion():
     newest_first = [
         entry("Кофе с молоком", "100 мл, 2 сахара", "2026-12-20", 95, "drink"),
         entry("Гречка", "1 тарелка", "2026-12-19", 300),
@@ -30,9 +30,8 @@ def test_groups_by_name_and_portion_and_keeps_latest_values():
     foods = frequent_foods(newest_first, [], limit=10)
 
     assert [(food["name"], food["amount_text"], food["uses"]) for food in foods] == [
-        ("Кофе с молоком", "100 мл, 2 сахара", 2),
+        ("Кофе с молоком", "100 мл, 2 сахара", 3),
         ("Гречка", "1 тарелка", 1),
-        ("Кофе с молоком", "300 мл", 1),
     ]
     assert foods[0]["calories"] == 95
     assert foods[0]["last_date"] == "2026-12-20"
@@ -41,7 +40,7 @@ def test_groups_by_name_and_portion_and_keeps_latest_values():
 
 def test_skips_saved_presets_and_respects_limit():
     newest_first = [entry("Гречка", "1 тарелка", "2026-12-20", 300), entry("Омлет", "", "2026-12-19", 250), entry("Суп", "", "2026-12-18", 200)]
-    saved = [SimpleNamespace(name="гречка", amount_text="1 тарелка")]
+    saved = [SimpleNamespace(name="гречка", amount_text="2 тарелки")]
 
     foods = frequent_foods(newest_first, saved, limit=1)
 

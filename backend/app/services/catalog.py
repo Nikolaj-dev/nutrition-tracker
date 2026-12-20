@@ -1,0 +1,141 @@
+import asyncio
+from datetime import date
+
+from sqlalchemy import Text, cast, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.timeutil import now_tz
+from app.db.models import NutritionEntry, Preset, Product
+
+CATALOG_LIMIT = 200
+# image_source: "" not searched yet or nothing found, "removed" the user took the photo away and it must not come back.
+PHOTO_SOURCES = ("wiki", "user")
+
+# Set whenever a product appears, so the photo finder wakes up without polling.
+changed = asyncio.Event()
+
+
+class CatalogError(ValueError):
+    pass
+
+
+def name_key(name: str) -> str:
+    cleaned = "".join(char if char.isalnum() or char == "%" else " " for char in name.lower().replace("ё", "е"))
+    return " ".join(cleaned.split())
+
+
+def clean_name(name: str) -> str:
+    text = " ".join(name.split())[:300]
+    return text[:1].upper() + text[1:]
+
+
+async def find(session: AsyncSession, name: str) -> Product | None:
+    key = name_key(name)
+    if not key:
+        return None
+    return await session.scalar(select(Product).where(or_(Product.key == key, Product.aliases.contains([key]))))
+
+
+async def resolve(session: AsyncSession, name: str, entry_type: str) -> str:
+    """The catalogue name for this product, creating the card on first sight."""
+    product = await find(session, name)
+    if product is not None:
+        return product.name
+    clean = clean_name(name)
+    key = name_key(clean)
+    if not key:
+        return clean
+    await session.execute(
+        pg_insert(Product)
+        .values(name=clean, key=key, entry_type=entry_type, aliases=[], created_at=now_tz())
+        .on_conflict_do_nothing()
+    )
+    changed.set()
+    product = await find(session, clean)
+    return product.name if product else clean
+
+
+async def names(session: AsyncSession) -> list[str]:
+    """Catalogue names, most used first, for the Gemini prompt."""
+    uses = func.count(NutritionEntry.id)
+    rows = await session.execute(
+        select(Product.name)
+        .outerjoin(NutritionEntry, NutritionEntry.item_name == Product.name)
+        .group_by(Product.id)
+        .order_by(uses.desc(), Product.name)
+        .limit(CATALOG_LIMIT)
+    )
+    return [name for (name,) in rows]
+
+
+async def sync(session: AsyncSession) -> int:
+    """Creates cards for journal names the catalogue doesn't know yet (after a restore or an import)."""
+    rows = await session.execute(select(NutritionEntry.item_name, func.min(NutritionEntry.entry_type)).group_by(NutritionEntry.item_name))
+    created = 0
+    for name, entry_type in rows:
+        if await find(session, name) is None:
+            await resolve(session, name, entry_type)
+            created += 1
+    return created
+
+
+async def rename_entries(session: AsyncSession, keys: set[str], new_name: str) -> set[date]:
+    """Renames journal entries and presets whose name normalises to one of the keys; returns the touched days."""
+    stored = await session.scalars(select(NutritionEntry.item_name).distinct())
+    old_names = [name for name in stored if name != new_name and name_key(name) in keys]
+    if not old_names:
+        days: set[date] = set()
+    else:
+        result = await session.execute(
+            update(NutritionEntry)
+            .where(NutritionEntry.item_name.in_(old_names))
+            .values(
+                item_name=new_name,
+                raw_json=NutritionEntry.raw_json.op("||")(func.jsonb_build_object(cast("item_name", Text), cast(new_name, Text))),
+            )
+            .returning(NutritionEntry.consumed_date)
+        )
+        days = {day for (day,) in result}
+    presets = await session.scalars(select(Preset))
+    for preset in presets:
+        if preset.name != new_name and name_key(preset.name) in keys:
+            preset.name = new_name
+    return days
+
+
+async def merge(session: AsyncSession, target: Product, sources: list[Product]) -> list[date]:
+    """Folds the sources into the target card: entries are renamed, their spellings become aliases."""
+    sources = [source for source in sources if source.id != target.id]
+    if not sources:
+        raise CatalogError("Выберите хотя бы один другой продукт")
+    keys = {key for source in sources for key in (source.key, *source.aliases)}
+    days = await rename_entries(session, keys, target.name)
+    target.aliases = sorted((set(target.aliases) | keys) - {target.key})
+    if target.image_source not in PHOTO_SOURCES:
+        donor = next((source for source in sources if source.image_source in PHOTO_SOURCES), None)
+        if donor is not None:
+            await session.refresh(donor, ["image"])
+            target.image, target.image_type, target.image_source = donor.image, donor.image_type, donor.image_source
+            target.wiki_title, target.image_checked_at = donor.wiki_title, donor.image_checked_at
+    for source in sources:
+        await session.delete(source)
+    return sorted(days)
+
+
+async def rename(session: AsyncSession, product: Product, new_name: str) -> list[date]:
+    clean = clean_name(new_name)
+    key = name_key(clean)
+    if not key:
+        raise CatalogError("Название не может быть пустым")
+    other = await find(session, clean)
+    if other is not None and other.id != product.id:
+        raise CatalogError(f"«{other.name}» уже есть в каталоге — объедините продукты вместо переименования")
+    keys = {product.key, *product.aliases}
+    old_key = product.key
+    product.name, product.key = clean, key
+    product.aliases = sorted(({*product.aliases, old_key}) - {key})
+    if key != old_key:
+        product.wiki_title, product.image_checked_at = "", None
+        changed.set()
+    return sorted(await rename_entries(session, keys, clean))

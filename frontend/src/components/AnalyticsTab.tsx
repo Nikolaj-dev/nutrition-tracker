@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { Shared } from "../App";
 import { api, messageOf } from "../api";
-import { dayMonth, dayRange, firstWeekday, monthDays, monthTitle, ru, shiftMonth } from "../format";
-import { ACHIEVEMENTS, balanceColor, calorieZone } from "../game";
+import { dayMonth, dayRange, firstWeekday, monthDays, monthTitle, ru, shiftMonth, todayKey } from "../format";
+import { balanceColor, calorieZone } from "../game";
 import type { Dashboard, History, Month } from "../types";
+import { Achievements } from "./Achievements";
 import { BarChart } from "./BarChart";
 
 const DOWS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -14,6 +15,7 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
   const [history, setHistory] = useState<History | null>(null);
   const [month, setMonth] = useState<Month | null>(null);
   const [day, setDay] = useState<Dashboard | null>(null);
+  const [today, setToday] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -28,11 +30,14 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
     api.dashboard(date).then(setDay, (reason) => setError(messageOf(reason, "Не удалось загрузить день")));
   }, [date]);
 
+  useEffect(() => {
+    api.dashboard(todayKey()).then(setToday, () => undefined);
+  }, []);
+
   const kcal = history?.target ?? day?.targets.daily_calorie_target ?? 0;
   const kcalMin = history?.calorie_corridor_min ?? day?.targets.calorie_corridor_min ?? 0;
   const points = history?.points ?? [];
   const byDay = new Map((month?.days ?? []).map((item) => [item.date, item]));
-  const streak = day?.streak ?? 0;
   const span = points.length ? dayRange(points[0].date, points[points.length - 1].date) : "";
 
   const rangeSwitch = (
@@ -172,18 +177,7 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
       )}
 
       <div className="section-head"><h2 className="section-title">Ачивки баланса</h2></div>
-      <div className="ach-grid">
-        {ACHIEVEMENTS.map((item) => {
-          const done = streak >= item.n;
-          return (
-            <div key={item.n} className={`ach-card${done ? " done" : ""}`}>
-              <div className="ach-name">{item.title}</div>
-              <div className="ach-desc">{item.desc}</div>
-              <div className="ach-state">{done ? "✓ Выполнено" : "В процессе"}</div>
-            </div>
-          );
-        })}
-      </div>
+      {today && <Achievements streak={today.streak} best={today.best_streak} />}
     </section>
   );
 }

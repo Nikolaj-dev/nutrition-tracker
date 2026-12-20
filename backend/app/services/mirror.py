@@ -11,6 +11,7 @@ from app.db.backup import BackupDocument, BackupSessionLocal, DailyMirror
 from app.db.models import NutritionEntry, Preset, UserSettings, WaterLog, WeightLog
 from app.db.session import SessionLocal, dev_mode
 from app.schemas.nutrition import EntryIn, PresetCreate
+from app.services import catalog
 from app.services.applog import error_details, log_event
 from app.services.backup import TARGET_KEYS, build_daily_backup, preset_document, settings_document
 from app.services.gdrive import DriveBackup
@@ -76,6 +77,7 @@ class MirrorService:
                 await match_existing_ids(session, [entry for entry, _ in parsed])
                 parsed = assign_missing_ids(parsed, await taken_ids_for(session, [entry for entry, _ in parsed]))
                 for entry, raw in parsed:
+                    entry.item_name = raw["item_name"] = await catalog.resolve(session, entry.item_name, entry.entry_type)
                     await upsert_entry(session, entry, raw)
                 await session.commit()
             dates = sorted({entry.consumed_date for entry, _ in parsed if entry.consumed_date})
@@ -259,6 +261,7 @@ class MirrorService:
                 await session.commit()
         except Exception as exc:
             return MirrorResult("error", 0, clip(f"Не удалось записать восстановленные данные: {exc}"))
+        catalog.changed.set()
         details = f"Восстановлено записей: {entry_count}, дней: {len(days)}."
         return MirrorResult("success", entry_count, details, [day["date"] for day in days])
 

@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.timeutil import iso_seconds
 from app.schemas.nutrition import EntryCreate
 from app.services.applog import log_event
+from app.services.catalog import name_key
 
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 HISTORY_LIMIT = 12
@@ -50,6 +51,9 @@ INSTRUCTION = """Ты — ассистент дневника питания Ane
 Задача: разобрать сообщение на позиции и вернуть JSON по схеме. Калории и БЖУ порции приложение посчитает само — от тебя нужны вес порции и состав на 100 г.
 - entries — только НОВЫЕ позиции из последнего сообщения пользователя. Прошлые сообщения — контекст, их не повторяй.
 - Сложное блюдо можно записать одной позицией, но напиток с добавками раздели: «Кофе с молоком, 2 сахара» → кофе, молоко, сахар.
+- item_name — название самого продукта, одно на продукт: именительный падеж, без формы, фасовки, нарезки, количества и того, куда его добавили. «Сахар», а не «Сахар рафинад», «Кубик сахара» или «Сахар в кофе»; «Хлеб серый», а не «Хлеб серый нарезной»; «Молоко 2.5%», а не «Молоко в чай». Форму и количество пиши в amount_text: «2 кубика».
+- Отличия, которые меняют состав, в названии оставь: жирность («Молоко 2.5%» и «Молоко 3.2%» — разные), сорт сыра, вид мяса, способ приготовления блюда.
+- Если продукт уже есть в каталоге пользователя под другим словом (рафинад = сахар) — бери название из каталога.
 - entry_type: "drink" для напитков (вода, чай, кофе, молоко, кефир, сок), иначе "food". Супы — "food".
 - grams_est: вес порции в граммах (для напитков — мл). Если вес не назван, оцени по типичной порции или по фото: 1 яйцо ≈ 55 г, кусочек сахара ≈ 5 г, чайная ложка ≈ 5 г, столовая ≈ 15 г.
 - kcal_100g, protein_100g, fat_100g, carbs_100g, fiber_100g — состав на 100 г продукта по справочникам (USDA, Скурихин) именно в готовом виде: отварная гречка, а не сухая крупа. Если способ приготовления не назван, бери самый обычный.
@@ -93,9 +97,10 @@ class Analysis:
     sources: list[str]
 
 
-def name_key(name: str) -> str:
-    cleaned = "".join(char if char.isalnum() or char == "%" else " " for char in name.lower().replace("ё", "е"))
-    return " ".join(cleaned.split())
+def catalog_note(names: list[str]) -> str:
+    if not names:
+        return ""
+    return "Каталог продуктов пользователя (если позиция — один из них, item_name пиши в точности так): " + "; ".join(names)
 
 
 def reference_note(references: list[Reference]) -> str:
@@ -227,16 +232,18 @@ async def analyze(
     day: date,
     fallback_time: datetime,
     references: list[Reference] | None = None,
+    catalog: list[str] | None = None,
 ) -> Analysis:
     if not configured():
         log_event("gemini", "error", "Gemini не настроен", "Задайте GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN на сервере")
         raise GeminiError("Gemini не настроен: задайте GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN (или GEMINI_API_KEY)")
     url, headers = endpoint()
-    request = build_request(text, image, history, "\n".join(filter(None, [note, reference_note(references or [])])))
+    request = build_request(text, image, history, "\n".join(filter(None, [note, catalog_note(catalog or []), reference_note(references or [])])))
     asked = {
         "Сообщение": text or "(только фото)",
         "Фото": "да" if image else "нет",
         "Реплик в истории": len(history[-HISTORY_LIMIT:]),
+        "Продуктов в каталоге": len(catalog or []),
         "Пресетов в справочнике": len(references or []),
         "Модель": get_settings().gemini_model,
     }
@@ -376,3 +383,56 @@ async def check_connection() -> dict:
     if not ok:
         log_event("gemini", "error", f"Проверка связи: {response.status_code}", upstream_error(response), {"Операция": "countTokens"}, elapsed)
     return {"ok": ok, "status": response.status_code, "elapsed_ms": round(elapsed), "message": message}
+
+
+TITLES_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {"name": {"type": "STRING"}, "title": {"type": "STRING"}},
+        "required": ["name", "title"],
+    },
+}
+TITLES_INSTRUCTION = """Для каждого продукта или блюда из списка назови точное название статьи английской Википедии, главная картинка которой лучше всего показывает этот продукт.
+Примеры: «Сахар» → «Sugar», «Молоко 2.5%» → «Milk», «Римская пицца» → «Roman pizza», «Хлеб серый» → «Rye bread», «Колбаса» → «Sausage», «Гречка» → «Buckwheat».
+Если точной статьи нет, бери ближайшую общую. name повторяй в точности как во входном списке."""
+
+
+async def wiki_titles(names: list[str]) -> dict[str, str]:
+    """English Wikipedia article titles for product photos, one request for the whole batch."""
+    if not configured() or not names:
+        return {}
+    url, headers = endpoint()
+    request = {
+        "system_instruction": {"parts": [{"text": TITLES_INSTRUCTION}]},
+        "contents": [{"role": "user", "parts": [{"text": "\n".join(names)}]}],
+        "generationConfig": {"responseMimeType": "application/json", "responseSchema": TITLES_SCHEMA, "temperature": 0},
+    }
+    context = {"Задача": "статьи Википедии для фото продуктов", "Продуктов": len(names)}
+    response, elapsed = await post(url, headers, request, "generateContent", context)
+    if response.status_code != 200:
+        message = upstream_error(response)
+        log_event("gemini", "error", f"Подбор фото: Gemini ответил {response.status_code}", message, context, elapsed)
+        raise GeminiError(message)
+    body = response.json()
+    try:
+        text = "".join(part.get("text", "") for part in body["candidates"][0]["content"]["parts"] if not part.get("thought"))
+        pairs = {str(item["name"]): str(item["title"]).strip() for item in json.loads(text) if str(item.get("title", "")).strip()}
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        log_event("gemini", "error", "Подбор фото: некорректный ответ", str(exc)[:300], context, elapsed)
+        raise GeminiError("Gemini вернул некорректный список статей") from exc
+    usage = body.get("usageMetadata") or {}
+    log_event(
+        "gemini",
+        "info",
+        f"Подобраны статьи для фото: {len(pairs)}",
+        "",
+        {
+            **context,
+            "Соответствия": [f"{name} → {title}" for name, title in pairs.items()],
+            "Токены: запрос / ответ": f"{usage.get('promptTokenCount', 0)} / {usage.get('candidatesTokenCount', 0)}",
+            "_tokens": int(usage.get("totalTokenCount") or 0),
+        },
+        elapsed,
+    )
+    return pairs

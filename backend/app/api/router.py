@@ -10,8 +10,9 @@ from app.core.timeutil import ZONE, as_zone, iso_seconds, now_tz, num, today_in_
 from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WeightLog
 from app.db.session import dev_mode, get_session
 from app.schemas.nutrition import EntryCreate, EntryIn, PresetApply, PresetCreate, SettingsPatch, WaterDelta, WeightIn
+from app.services import catalog
 from app.services.backup import canonical_entry, preset_document
-from app.services.calculator import build_history, in_norm, streak_until, summarize, zone_for
+from app.services.calculator import best_streak, build_history, in_norm, streak_until, summarize, zone_for
 from app.services.dev_seed import SEED_DAYS, reseed
 from app.services.frequent import frequent_foods
 from app.services.ids import allocate_entry_id
@@ -26,7 +27,6 @@ from app.services.repository import (
     latest_log,
     recent_logs,
     set_water_extra,
-    streak_window,
     sync_current_weight,
     taken_ids_for,
     upsert_entry,
@@ -85,7 +85,10 @@ async def build_dashboard(session: AsyncSession, selected: date) -> dict:
     liquid = float(summary["total_liquid_ml"])
     target = settings.daily_calorie_target
     water_target = settings.daily_water_target_ml
-    streak = streak_until(await streak_window(session, selected), selected, settings.calorie_corridor_min, target)
+    today = today_in_zone()
+    history = await calories_by_day(session, date.min, today)
+    streak = streak_until(history, selected, settings.calorie_corridor_min, target, today)
+    best = best_streak(history, settings.calorie_corridor_min, target)
     return {
         "date": selected.isoformat(),
         "targets": settings_payload(settings),
@@ -96,6 +99,7 @@ async def build_dashboard(session: AsyncSession, selected: date) -> dict:
         "zone": zone_for(eaten, target),
         "in_norm": in_norm(eaten, settings.calorie_corridor_min, target),
         "streak": streak,
+        "best_streak": max(best, streak),
         "protein": summary["total_protein"],
         "fat": summary["total_fat"],
         "carbs": summary["total_carbs"],
@@ -213,7 +217,12 @@ def entry_raw(body: EntryCreate, default_recorded: datetime) -> dict:
     return raw
 
 
+async def canonical(session: AsyncSession, body: EntryCreate) -> EntryCreate:
+    return body.model_copy(update={"item_name": await catalog.resolve(session, body.item_name, body.entry_type)})
+
+
 async def create_entry_row(session: AsyncSession, body: EntryCreate) -> dict:
+    body = await canonical(session, body)
     raw = entry_raw(body, now_tz())
     entry = EntryIn.model_validate(raw)
     entry.id = allocate_entry_id(entry.recorded_at, await taken_ids_for(session, [entry]))
@@ -236,7 +245,7 @@ async def update_entry(entry_id: str, body: EntryCreate, request: Request, sessi
     if row is None:
         raise HTTPException(status_code=404, detail="Запись не найдена")
     previous_day = row.consumed_date
-    raw = {"id": entry_id, **entry_raw(body, row.recorded_at)}
+    raw = {"id": entry_id, **entry_raw(await canonical(session, body), row.recorded_at)}
     await upsert_entry(session, EntryIn.model_validate(raw), raw)
     await session.commit()
     await mirror_of(request).push_dates([previous_day, date.fromisoformat(raw["consumed_date"])])

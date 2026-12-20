@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import type { Shared } from "../App";
 import { api, messageOf } from "../api";
 import { entryFromFood, toPreset } from "../foods";
-import { dayMonth, iconFor, ru } from "../format";
+import { dayMonth, ru } from "../format";
 import type { JournalFood, Preset, PresetDraft } from "../types";
 import { Icon } from "./Icons";
 import { NutritionForm, type Nutrition } from "./NutritionForm";
+import { ProductSheet } from "./ProductSheet";
+import { ProductThumb } from "./ProductThumb";
 import { Sheet } from "./Sheet";
 
 type SheetState = { kind: "new" } | { kind: "edit"; preset: Preset } | { kind: "pin"; food: JournalFood } | null;
@@ -106,7 +108,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
       </div>
 
       <div className="group-title">
-        Из журнала <span>автоматически, за 90 дней</span>
+        Продукты из журнала <span>одна карточка на продукт · тап — фото и дубли</span>
       </div>
       <div className="card-list">
         {foods !== null && foods.length === 0 && (
@@ -143,9 +145,17 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
         </Sheet>
       )}
       {sheet?.kind === "pin" && (
-        <Sheet title="Закрепить как пресет" onClose={() => setSheet(null)}>
-          <NutritionForm initial={sheet.food} withTime={false} submitLabel="Сохранить в мои пресеты" onSubmit={create} />
-        </Sheet>
+        <ProductSheet
+          food={sheet.food}
+          onClose={() => setSheet(null)}
+          onPin={create}
+          toast={toast}
+          onChanged={(message) => {
+            setSheet(null);
+            toast(message);
+            void load();
+          }}
+        />
       )}
     </section>
   );
@@ -157,12 +167,15 @@ function FoodCard({ food, note, onOpen, onAdd }: FoodCardProps) {
   return (
     <div className="preset-card">
       <button type="button" className="preset-body" onClick={onOpen}>
-        <div className="item-name">{iconFor(food.name, food.entry_type)} {food.name}</div>
-        <div className="item-meta">
-          {food.amount_text ? `${food.amount_text} • ` : ""}
-          {ru(food.calories)} HP • Б {ru(food.protein, 1)} · Ж {ru(food.fat, 1)} · У {ru(food.carbs, 1)} · Кл {ru(food.fiber, 1)}
+        <ProductThumb name={food.name} type={food.entry_type} size={44} />
+        <div className="item-main">
+          <div className="item-name">{food.name}</div>
+          <div className="item-meta">
+            {food.amount_text ? `${food.amount_text} • ` : ""}
+            {ru(food.calories)} HP • Б {ru(food.protein, 1)} · Ж {ru(food.fat, 1)} · У {ru(food.carbs, 1)} · Кл {ru(food.fiber, 1)}
+          </div>
+          {note && <div className="item-meta subtle">{note}</div>}
         </div>
-        {note && <div className="item-meta subtle">{note}</div>}
       </button>
       <button type="button" className="plus-btn" aria-label={`Добавить «${food.name}» в журнал`} onClick={onAdd}>
         <Icon name="plus" size={18} />

@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import type { Shared } from "../App";
-import { api, messageOf } from "../api";
-import { dayMonth, formatTime, iconFor, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
-import { achievementsDone, balanceColor, heroLevel, heroRank } from "../game";
+import { api, isDevMode, messageOf } from "../api";
+import { dayMonth, formatTime, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
+import { ACHIEVEMENT_COUNT, achievement, balanceColor, daysLabel, heroLevel, heroRank, unlockedCount } from "../game";
 import { entryFromFood } from "../foods";
 import type { Dashboard, Entry, EntryDraft, JournalFood, Preset, PresetDraft } from "../types";
 import { Icon } from "./Icons";
 import { NutritionForm, type Nutrition } from "./NutritionForm";
+import { ProductThumb } from "./ProductThumb";
 import { Sheet } from "./Sheet";
 
 const R = 70;
+const SEEN_KEY = "anemobook-achievement-seen";
 const CIRC = 2 * Math.PI * R;
 const WATER_STEP = 300;
 const DAY_CLOSES_AT_HOUR = 21;
@@ -69,6 +71,14 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     }
     previous.current = { date: next.date, hp: next.eaten_calories };
     setData(next);
+    announce(unlockedCount(next.best_streak));
+  }
+
+  function announce(unlocked: number) {
+    if (isDevMode()) return;
+    const seen = localStorage.getItem(SEEN_KEY);
+    if (seen !== null && unlocked > Number(seen)) toast(`🏆 Новая ачивка: ${achievement(unlocked).title}`);
+    if (seen === null || unlocked > Number(seen)) localStorage.setItem(SEEN_KEY, String(unlocked));
   }
 
   async function load(selected = date) {
@@ -167,7 +177,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
         <div className="streak-badge">🔥 СТРИК БАЛАНСА: {data?.streak ?? 0} ДН.</div>
       </div>
       <button type="button" className="hero-card" onClick={() => goTo("analytics")}>
-        <div className="hero-lvl">LVL {heroLevel(data?.streak ?? 0)}</div>
+        <div className="hero-lvl">LVL {heroLevel(data?.best_streak ?? 0)}</div>
         <div className="hero-rank">{heroRank(data?.streak ?? 0)}</div>
       </button>
     </header>
@@ -194,7 +204,8 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   const water = view.liquid_ml;
   const waterGoal = goals.daily_water_target_ml;
   const waterPct = waterGoal > 0 ? Math.round((water / waterGoal) * 100) : 0;
-  const done = achievementsDone(view.streak);
+  const unlocked = unlockedCount(view.best_streak);
+  const upcoming = view.streak < ACHIEVEMENT_COUNT ? achievement(view.streak + 1) : null;
   const dayClosed = date < todayKey() || (isToday && Number(nowTimeInZone().slice(0, 2)) >= DAY_CLOSES_AT_HOUR);
 
   let pill = `До нормы: ${ru(Math.max(0, kcalMin - hp))} HP`;
@@ -327,8 +338,11 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
 
       <button type="button" className="ach-strip" onClick={() => goTo("analytics")}>
         <div>
-          <div className="ach-strip-title">🏆 Ачивки баланса (1–4 дня)</div>
-          <div className="ach-strip-sub">Открыто {done} из 4 • Стрик: {view.streak} дн.</div>
+          <div className="ach-strip-title">🏆 Ачивки баланса · {unlocked} из {ACHIEVEMENT_COUNT}</div>
+          <div className="ach-strip-sub">
+            {upcoming ? `Следующая: «${upcoming.title}» — ${upcoming.desc.toLowerCase()}` : "Все 365 открыты — вы легенда"}
+            {view.best_streak > view.streak ? ` • рекорд ${daysLabel(view.best_streak)}` : ""}
+          </div>
         </div>
         <span style={{ color: "var(--gold)", fontSize: 12 }}>Открыть ›</span>
       </button>
@@ -363,8 +377,9 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
             className={`item-card tappable${entry.entry_type === "drink" ? " drink" : ""}`}
             onClick={() => setSheet({ kind: "edit", entry })}
           >
-            <div>
-              <div className="item-name">{iconFor(entry.item_name, entry.entry_type)} {entry.item_name}</div>
+            <ProductThumb name={entry.item_name} type={entry.entry_type} />
+            <div className="item-main">
+              <div className="item-name">{entry.item_name}</div>
               <div className="item-meta">
                 {formatTime(entry.recorded_at)}
                 {entry.amount_text ? ` • ${entry.amount_text}` : ""}
@@ -434,8 +449,9 @@ function PresetPicker({ onClose, onPick, onPickFood, onManage }: PickerProps) {
 
   const row = (key: string, food: PresetDraft, onClick: () => void, note?: string) => (
     <button key={key} type="button" className="item-card tappable" onClick={onClick}>
-      <div>
-        <div className="item-name">{iconFor(food.name, food.entry_type)} {food.name}</div>
+      <ProductThumb name={food.name} type={food.entry_type} />
+      <div className="item-main">
+        <div className="item-name">{food.name}</div>
         <div className="item-meta">
           {food.amount_text ? `${food.amount_text} • ` : ""}
           {ru(food.calories)} HP • Б {ru(food.protein, 1)} · Ж {ru(food.fat, 1)} · У {ru(food.carbs, 1)} · Кл {ru(food.fiber, 1)}

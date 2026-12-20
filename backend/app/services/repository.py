@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.timeutil import now_tz
 from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
 from app.schemas.nutrition import EntryIn
-from app.services.calculator import STREAK_LIMIT
 from app.services.ids import entry_id_base, entry_sort_key, id_prefix_pattern
 
 ENTRY_FIELDS = (
@@ -77,10 +76,6 @@ async def calories_by_day(session: AsyncSession, start: date, end: date) -> dict
         .group_by(NutritionEntry.consumed_date)
     )
     return {day: float(total or 0) for day, total in rows}
-
-
-async def streak_window(session: AsyncSession, end: date) -> dict[date, float]:
-    return await calories_by_day(session, end - timedelta(days=STREAK_LIMIT), end)
 
 
 async def taken_ids_for(session: AsyncSession, entries: list[EntryIn]) -> set[str]:

@@ -12,12 +12,13 @@ from app.api.auth import PUBLIC_PATHS, auth_enabled, is_authenticated
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.logs import router as logs_router
+from app.api.products import router as products_router
 from app.api.router import router
 from app.core.config import get_settings
 from app.core.timeutil import ZONE, cron_hours
 from app.db.backup import backup_engine, init_backup_schema
 from app.db.session import SessionLocal, dev_engine, dev_mode, engine
-from app.services import applog, gemini
+from app.services import applog, gemini, product_images
 from app.services.dev_seed import ensure_dev_data
 from app.services.gdrive import DriveBackup
 from app.services.mirror import MirrorService
@@ -58,6 +59,7 @@ async def lifespan(app: FastAPI):
     drive_backup.start()
     logger.info("google drive backup %s", "enabled" if drive_backup.enabled else "disabled (no token or folder id)")
     await prepare_storage()
+    product_images.finder.start()
     settings = get_settings()
     scheduler = AsyncIOScheduler(timezone=ZONE)
     scheduler.add_job(
@@ -88,6 +90,7 @@ async def lifespan(app: FastAPI):
     finally:
         applog.log_event("app", "info", "Сервер остановлен")
         scheduler.shutdown(wait=False)
+        await product_images.finder.stop()
         await drive_backup.stop()
         logging.getLogger().removeHandler(db_log_handler)
         await applog.writer.stop()
@@ -142,3 +145,4 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
 app.include_router(logs_router, prefix="/api")
+app.include_router(products_router, prefix="/api")

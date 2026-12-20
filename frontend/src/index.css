@@ -303,13 +303,82 @@ button:disabled { opacity: 0.55; cursor: default; }
 .detail-box.ok { border-color: rgba(123, 224, 108, 0.45); }
 
 /* Achievements */
-.ach-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
-.ach-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 10px; }
-.ach-card.done { border-color: rgba(123, 224, 108, 0.55); }
-.ach-name { font-size: 12px; font-weight: 600; color: var(--gold); }
-.ach-desc { font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
-.ach-state { font-size: 10px; margin-top: 5px; font-weight: 600; color: var(--text-muted); }
-.ach-card.done .ach-state { color: #7be06c; }
+/* Achievements */
+.ach-panel { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.ach-hero {
+  background: linear-gradient(160deg, rgba(229, 184, 50, 0.1), rgba(15, 18, 24, 0.9) 60%), var(--bg-card);
+  border: 1px solid var(--border-bronze); border-radius: 12px; padding: 12px;
+}
+.ach-hero-stats { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; gap: 6px; }
+.ach-big { font-size: 20px; font-weight: 700; color: var(--gold); }
+.ach-big span { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+.ach-lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.ach-rank { text-align: center; font-size: 11px; color: var(--text-muted); margin: 8px 0 10px; }
+.ach-next { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.ach-next span:last-child { color: var(--text-muted); font-weight: 500; white-space: nowrap; }
+.ach-progress { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.ach-progress div { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #e06a3b, #e5b832, #7be06c); transition: width 0.4s; }
+.ach-rule { font-size: 10.5px; color: var(--text-muted); margin-top: 9px; line-height: 1.4; }
+.ach-track { display: flex; gap: 6px; overflow-x: auto; padding: 2px 1px 6px; scrollbar-width: none; }
+.ach-track::-webkit-scrollbar { display: none; }
+.ach-medal {
+  flex: none; width: 54px; padding: 7px 0 5px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  background: var(--bg-card); border: 1px solid var(--border-subtle); color: var(--text-muted); cursor: pointer; opacity: 0.6;
+}
+.ach-medal.done { opacity: 1; border-color: var(--tier); color: var(--text-main); background: color-mix(in srgb, var(--tier) 12%, var(--bg-card)); }
+.ach-medal.live { box-shadow: 0 0 10px color-mix(in srgb, var(--tier) 45%, transparent); }
+.ach-medal.selected { outline: 2px solid var(--gold); outline-offset: 1px; }
+.ach-medal-ico { font-size: 20px; line-height: 1; }
+.ach-medal-day { font-size: 10px; font-weight: 600; }
+.ach-detail {
+  display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px;
+  background: var(--bg-card); border: 1px solid var(--border-subtle); border-left: 3px solid var(--tier);
+}
+.ach-detail-ico { font-size: 26px; width: 34px; text-align: center; flex: none; opacity: 0.55; }
+.ach-detail.done .ach-detail-ico { opacity: 1; }
+.ach-detail-body { min-width: 0; }
+.ach-detail-title { font-size: 13px; font-weight: 700; color: var(--tier); }
+.ach-detail-desc { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.ach-detail-state { font-size: 11px; font-weight: 600; margin-top: 4px; color: var(--text-muted); }
+.ach-detail.done .ach-detail-state { color: #7be06c; }
+.ach-year { display: grid; grid-template-columns: repeat(auto-fill, minmax(13px, 1fr)); gap: 3px; }
+.ach-cell {
+  aspect-ratio: 1; min-width: 0; padding: 0; border-radius: 3px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid transparent;
+}
+.ach-cell.major { border-color: rgba(229, 184, 50, 0.55); }
+.ach-cell.done { background: color-mix(in srgb, var(--tier) 55%, transparent); }
+.ach-cell.done.live { background: var(--tier); box-shadow: 0 0 5px color-mix(in srgb, var(--tier) 60%, transparent); }
+.ach-cell.selected { outline: 2px solid #fff; outline-offset: 1px; }
+.ach-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-muted); }
+.ach-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.ach-legend .ach-cell { display: inline-block; width: 11px; height: 11px; cursor: default; }
+
+/* Product photos */
+.thumb {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 9px; overflow: hidden; background: #1a1f28; border: 1px solid var(--border-subtle); line-height: 1;
+}
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.2s; }
+.thumb.has-photo img { opacity: 1; }
+.thumb.big { border-radius: 14px; border-color: var(--border-bronze); }
+.item-main { flex: 1; min-width: 0; }
+.item-card.tappable, .preset-body { display: flex; align-items: center; gap: 10px; }
+.product-head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.product-head-text { min-width: 0; }
+.product-title { font-size: 16px; font-weight: 700; color: var(--gold); }
+.product-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.product-actions .btn-sm { display: inline-flex; align-items: center; padding: 7px 10px; }
+.product-actions .btn-sm.busy { opacity: 0.6; }
+.merge-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.merge-row {
+  display: flex; align-items: center; gap: 9px; padding: 6px 9px; border-radius: 9px; cursor: pointer;
+  background: var(--bg-card); border: 1px solid var(--border-subtle);
+}
+.merge-row.checked { border-color: var(--gold); background: rgba(229, 184, 50, 0.08); }
+.merge-row input { accent-color: #e5b832; width: 16px; height: 16px; flex: none; }
+.merge-name { flex: 1; min-width: 0; font-size: 13px; }
+.msg-item-line .thumb { border-radius: 7px; }
 
 /* Weight & Presets */
 .form-row { display: flex; gap: 6px; margin-bottom: 10px; }

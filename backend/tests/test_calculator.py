@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from app.core.timeutil import ZONE
 from app.services.backup import build_daily_backup
-from app.services.calculator import build_history, in_norm, streak_until, summarize, zone_for
+from app.services.calculator import best_streak, build_history, in_norm, streak_until, summarize, zone_for
 from app.services.ids import allocate_entry_id, id_prefix_pattern
 from app.services.mirror import parse_mirror
 
@@ -86,6 +86,22 @@ def test_norm_corridor_and_streak():
     assert streak_until(days, date(2026, 12, 18), 1900, 2200) == 2
     assert streak_until(days, date(2026, 12, 20), 1900, 2200) == 1
     assert streak_until(days, date(2026, 12, 21), 1900, 2200) == 0
+
+
+def test_unfinished_today_keeps_the_chain_but_overeating_breaks_it():
+    days = {date(2026, 12, 18): 2000, date(2026, 12, 19): 2100, date(2026, 12, 20): 600}
+    today = date(2026, 12, 20)
+    assert streak_until(days, today, 1900, 2200, today) == 2
+    assert streak_until({**days, today: 2050}, today, 1900, 2200, today) == 3
+    assert streak_until({**days, today: 2600}, today, 1900, 2200, today) == 0
+    assert streak_until(days, date(2026, 12, 21), 1900, 2200, date(2026, 12, 21)) == 0
+
+
+def test_best_streak_survives_a_break():
+    days = {date(2026, 12, d): 2000 for d in (1, 2, 3, 4, 5, 7, 8)}
+    days[date(2026, 12, 6)] = 2500
+    assert best_streak(days, 1900, 2200) == 5
+    assert best_streak({}, 1900, 2200) == 0
 
 
 def test_daily_backup_round_trip():

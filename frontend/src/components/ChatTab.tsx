@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Shared } from "../App";
 import { api, messageOf } from "../api";
-import { dayMonth, formatTime, iconFor, ru, todayKey } from "../format";
+import { dayMonth, formatTime, ru, todayKey } from "../format";
+import { compressPhoto, type Photo } from "../photo";
 import type { ChatItem, ChatMessage } from "../types";
 import { useBackClose } from "../useBackClose";
 import { Icon } from "./Icons";
+import { ProductThumb } from "./ProductThumb";
 
 const MAX_SIDE = 1280;
 const JPEG_QUALITY = 0.82;
 
-type Photo = { preview: string; data: string };
 type Pending = { text: string; photo: Photo | null };
 
 type SpeechResult = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
@@ -19,18 +20,6 @@ type RecognizerClass = new () => Recognizer;
 function speechClass(): RecognizerClass | null {
   const scope = window as unknown as { SpeechRecognition?: RecognizerClass; webkitSpeechRecognition?: RecognizerClass };
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
-}
-
-async function compressPhoto(file: File): Promise<Photo> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const url = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
-  return { preview: url, data: url.slice(url.indexOf(",") + 1) };
 }
 
 const SOURCE_LABEL: Record<NonNullable<ChatItem["source"]>, string> = {
@@ -107,7 +96,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
     const file = files?.[0];
     if (!file) return;
     try {
-      setPhoto(await compressPhoto(file));
+      setPhoto(await compressPhoto(file, MAX_SIDE, JPEG_QUALITY));
     } catch {
       toast("Не удалось прочитать фото");
     }
@@ -182,7 +171,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
                       className="msg-item-line"
                       onClick={() => openJournal(message.date)}
                     >
-                      <span>{iconFor(item.item_name, item.entry_type)}</span>
+                      <ProductThumb name={item.item_name} type={item.entry_type} size={28} />
                       <span className="msg-item-name">
                         {item.item_name}
                         {item.amount_text ? ` · ${item.amount_text}` : ""}

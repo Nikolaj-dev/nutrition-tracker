@@ -1,0 +1,163 @@
+import base64
+import binascii
+import hashlib
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.timeutil import now_tz
+from app.db.models import NutritionEntry, Product
+from app.db.session import MainSessionLocal, get_session
+from app.services import catalog
+from app.services.product_images import MAX_BYTES, finder, sniff
+
+router = APIRouter()
+
+MAX_UPLOAD_BASE64 = MAX_BYTES * 4 // 3 + 4
+
+
+class ProductImageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
+    data: str = Field(min_length=1, max_length=MAX_UPLOAD_BASE64)
+
+
+class ProductMerge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_id: int
+    source_ids: list[int] = Field(min_length=1, max_length=50)
+
+
+class ProductRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=300)
+
+
+def mirror_of(request: Request):
+    return request.app.state.mirror
+
+
+async def main_product(session: AsyncSession, name: str) -> Product:
+    product = await catalog.find(session, name)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Продукта нет в основном каталоге")
+    return product
+
+
+@router.get("/products")
+async def list_products(session: AsyncSession = Depends(get_session)):
+    usage = func.count(NutritionEntry.id)
+    rows = await session.execute(
+        select(Product, usage, func.max(NutritionEntry.consumed_date))
+        .outerjoin(NutritionEntry, NutritionEntry.item_name == Product.name)
+        .group_by(Product.id)
+        .order_by(usage.desc(), Product.name)
+    )
+    return {
+        "products": [
+            {
+                "id": product.id,
+                "name": product.name,
+                "entry_type": product.entry_type,
+                "aliases": product.aliases,
+                "image_source": product.image_source,
+                "wiki_title": product.wiki_title,
+                "uses": uses,
+                "last_date": last.isoformat() if last else None,
+            }
+            for product, uses, last in rows
+        ]
+    }
+
+
+@router.get("/products/image")
+async def product_image(request: Request, name: str = Query(min_length=1, max_length=300)):
+    # Photos live in the real catalogue only; dev mode shows the same pictures.
+    async with MainSessionLocal() as session:
+        product = await catalog.find(session, name)
+        data, mime_type = None, ""
+        if product is not None and product.image_source in catalog.PHOTO_SOURCES:
+            await session.refresh(product, ["image"])
+            data, mime_type = product.image, product.image_type
+    if not data:
+        return Response(status_code=404)
+    etag = f'"{hashlib.sha1(data).hexdigest()[:16]}"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=data, media_type=mime_type, headers=headers)
+
+
+@router.put("/products/image")
+async def upload_product_image(body: ProductImageIn, name: str = Query(min_length=1, max_length=300)):
+    try:
+        data = base64.b64decode(body.data, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Фото повреждено") from exc
+    mime_type = sniff(data)
+    if mime_type is None or len(data) > MAX_BYTES:
+        raise HTTPException(status_code=422, detail="Нужна картинка JPEG, PNG или WEBP до 2 МБ")
+    async with MainSessionLocal() as session:
+        product = await main_product(session, name)
+        product.image, product.image_type, product.image_source = data, mime_type, "user"
+        product.image_checked_at = now_tz()
+        await session.commit()
+    return {"image_source": "user"}
+
+
+@router.delete("/products/image", status_code=204)
+async def delete_product_image(name: str = Query(min_length=1, max_length=300)):
+    async with MainSessionLocal() as session:
+        product = await main_product(session, name)
+        product.image, product.image_type, product.image_source = None, "", "removed"
+        product.image_checked_at = now_tz()
+        await session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/products/image/search")
+async def search_product_image(name: str = Query(min_length=1, max_length=300)):
+    async with MainSessionLocal() as session:
+        product = await main_product(session, name)
+        if product.image_source == "user":
+            raise HTTPException(status_code=409, detail="У продукта ваше фото — сначала удалите его")
+        product.image, product.image_type, product.image_source, product.wiki_title = None, "", "", ""
+        await session.commit()
+        target = (product.id, product.name, "")
+    found = await finder.search([target])
+    return {"found": bool(found)}
+
+
+@router.post("/products/merge")
+async def merge_products(body: ProductMerge, request: Request, session: AsyncSession = Depends(get_session)):
+    target = await session.get(Product, body.target_id)
+    sources = list(await session.scalars(select(Product).where(Product.id.in_(body.source_ids))))
+    if target is None or len(sources) != len(set(body.source_ids)):
+        raise HTTPException(status_code=404, detail="Продукт не найден")
+    try:
+        days = await catalog.merge(session, target, sources)
+    except catalog.CatalogError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
+    await mirror_of(request).push_dates(days)
+    return {"name": target.name, "merged": len(sources), "days": len(days)}
+
+
+@router.patch("/products/{product_id}")
+async def rename_product(product_id: int, body: ProductRename, request: Request, session: AsyncSession = Depends(get_session)):
+    product = await session.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Продукт не найден")
+    try:
+        days = await catalog.rename(session, product, body.name)
+    except catalog.CatalogError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
+    await mirror_of(request).push_dates(days)
+    return {"name": product.name, "days": len(days)}

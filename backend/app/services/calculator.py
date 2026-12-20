@@ -2,8 +2,6 @@ from datetime import date, timedelta
 
 from app.core.timeutil import KCAL_PER_KG_FAT, num
 
-STREAK_LIMIT = 366
-
 
 def zone_for(eaten: float, target: int) -> str:
     if target <= 0:
@@ -38,13 +36,26 @@ def summarize(entries: list, calorie_target: int, maintenance_calories: int, wat
     }
 
 
-def streak_until(calories_by_day: dict[date, float], end: date, corridor_min: int, target: int) -> int:
+def streak_until(calories_by_day: dict[date, float], end: date, corridor_min: int, target: int, today: date | None = None) -> int:
+    """Green days in a row ending at `end`; an unfinished today below the corridor doesn't break the chain yet."""
     count = 0
     day = end
-    while count < STREAK_LIMIT and in_norm(calories_by_day.get(day, 0), corridor_min, target):
+    if end == today and calories_by_day.get(end, 0) < corridor_min:
+        day -= timedelta(days=1)
+    while day in calories_by_day and in_norm(calories_by_day[day], corridor_min, target):
         count += 1
         day -= timedelta(days=1)
     return count
+
+
+def best_streak(calories_by_day: dict[date, float], corridor_min: int, target: int) -> int:
+    best = run = 0
+    previous: date | None = None
+    for day in sorted(day for day, calories in calories_by_day.items() if in_norm(calories, corridor_min, target)):
+        run = run + 1 if previous is not None and day - previous == timedelta(days=1) else 1
+        best = max(best, run)
+        previous = day
+    return best
 
 
 def build_history(start: date, days: int, rows_by_day: dict, water_by_day: dict, settings) -> dict:

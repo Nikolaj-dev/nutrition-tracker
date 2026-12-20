@@ -11,7 +11,7 @@ from app.api.router import build_dashboard, create_entry_row, mirror_of
 from app.core.timeutil import ZONE, iso_seconds, now_tz, today_in_zone
 from app.db.models import ChatMessage
 from app.db.session import get_session
-from app.services import gemini
+from app.services import catalog, gemini
 from app.services.repository import all_presets
 
 router = APIRouter()
@@ -75,7 +75,7 @@ async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depe
     ]
 
     try:
-        analysis = await gemini.analyze(text, image, history, note, day, fallback_time, references)
+        analysis = await gemini.analyze(text, image, history, note, day, fallback_time, references, await catalog.names(session))
     except gemini.GeminiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

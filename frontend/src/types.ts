@@ -42,6 +42,7 @@ export type Dashboard = {
   percent: number;
   in_norm: boolean;
   streak: number;
+  best_streak: number;
   protein: number;
   fat: number;
   carbs: number;
@@ -105,6 +106,19 @@ export type Preset = {
 export type PresetDraft = Omit<Preset, "id">;
 
 export type JournalFood = PresetDraft & { key: string; uses: number; last_date: string };
+
+export type Product = {
+  id: number;
+  name: string;
+  entry_type: EntryType;
+  aliases: string[];
+  image_source: "" | "wiki" | "user" | "removed";
+  wiki_title: string;
+  uses: number;
+  last_date: string | null;
+};
+
+export type PhotoUpload = { mime_type: "image/jpeg"; data: string };
 
 export type EntryDraft = Omit<Entry, "id" | "recorded_at" | "consumed_date"> & { recorded_at: string; consumed_date: string };
 
