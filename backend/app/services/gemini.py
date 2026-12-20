@@ -1,4 +1,5 @@
 import json
+import time
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -8,6 +9,7 @@ from pydantic import ValidationError
 from app.core.config import get_settings
 from app.core.timeutil import iso_seconds
 from app.schemas.nutrition import EntryCreate
+from app.services.applog import log_event
 
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 HISTORY_LIMIT = 12
@@ -43,7 +45,7 @@ RESPONSE_SCHEMA = {
     "required": ["reply", "entries"],
 }
 
-INSTRUCTION = """Ты — ассистент дневника питания «Хроники выживания». Пользователь пишет по-русски, что съел или выпил, иногда присылает фото.
+INSTRUCTION = """Ты — ассистент дневника питания AnemoBook. Пользователь пишет по-русски, что съел или выпил, иногда присылает фото.
 
 Задача: разобрать сообщение на позиции и вернуть JSON по схеме. Калории и БЖУ порции приложение посчитает само — от тебя нужны вес порции и состав на 100 г.
 - entries — только НОВЫЕ позиции из последнего сообщения пользователя. Прошлые сообщения — контекст, их не повторяй.
@@ -148,9 +150,9 @@ def configured() -> bool:
     return bool(settings.gemini_proxy_url and settings.gemini_proxy_token) or bool(settings.gemini_api_key)
 
 
-def endpoint() -> tuple[str, dict[str, str]]:
+def endpoint(operation: str = "generateContent") -> tuple[str, dict[str, str]]:
     settings = get_settings()
-    path = f"v1beta/models/{settings.gemini_model}:generateContent"
+    path = f"v1beta/models/{settings.gemini_model}:{operation}"
     if settings.gemini_proxy_url and settings.gemini_proxy_token:
         url = f"{settings.gemini_proxy_url.rstrip('/')}/api/proxy"
         return f"{url}?path={path}", {"x-proxy-token": settings.gemini_proxy_token}
@@ -191,9 +193,9 @@ def parse_response(body: dict, day: date, fallback_time: datetime, references: l
     sources: list[str] = []
     for item in data.get("entries") or []:
         recorded = fallback_time
-        time = str(item.get("time") or "")
-        if len(time) == 5 and time[2] == ":" and time.replace(":", "").isdigit():
-            recorded = fallback_time.replace(hour=int(time[:2]) % 24, minute=int(time[3:]) % 60, second=0)
+        clock = str(item.get("time") or "")
+        if len(clock) == 5 and clock[2] == ":" and clock.replace(":", "").isdigit():
+            recorded = fallback_time.replace(hour=int(clock[:2]) % 24, minute=int(clock[3:]) % 60, second=0)
         name = str(item.get("item_name") or "Блюдо")[:300]
         grams = number(item, "grams_est", 100000)
         reference = known.get(name_key(name))
@@ -227,18 +229,150 @@ async def analyze(
     references: list[Reference] | None = None,
 ) -> Analysis:
     if not configured():
+        log_event("gemini", "error", "Gemini не настроен", "Задайте GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN на сервере")
         raise GeminiError("Gemini не настроен: задайте GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN (или GEMINI_API_KEY)")
     url, headers = endpoint()
+    request = build_request(text, image, history, "\n".join(filter(None, [note, reference_note(references or [])])))
+    asked = {
+        "Сообщение": text or "(только фото)",
+        "Фото": "да" if image else "нет",
+        "Реплик в истории": len(history[-HISTORY_LIMIT:]),
+        "Пресетов в справочнике": len(references or []),
+        "Модель": get_settings().gemini_model,
+    }
+    response, elapsed = await post(url, headers, request, "generateContent", asked)
+    if response.status_code != 200:
+        message = upstream_error(response)
+        log_event("gemini", "warning" if response.status_code == 429 else "error", f"Gemini ответил {response.status_code}", message, asked, elapsed)
+        raise GeminiError(f"Gemini ответил {response.status_code}: {message}")
+    body = response.json()
+    try:
+        analysis = parse_response(body, day, fallback_time, references)
+    except GeminiError as exc:
+        log_event("gemini", "error", "Некорректный ответ модели", str(exc), {**asked, "Сырой ответ": json.dumps(body, ensure_ascii=False)[:2000]}, elapsed)
+        raise
+    usage = body.get("usageMetadata") or {}
+    candidate = (body.get("candidates") or [{}])[0]
+    count = len(analysis.entries)
+    log_event(
+        "gemini",
+        "info",
+        f"Записано позиций: {count}" if count else "Ответ без записей",
+        analysis.reply,
+        {
+            **asked,
+            "Записи": [
+                f"{entry.item_name} — {entry.grams_est:g} г, {entry.calories:g} ± {entry.calories_dev:g} ккал{SOURCE_NOTE.get(source, '')}"
+                for entry, source in zip(analysis.entries, analysis.sources)
+            ],
+            "Токены: запрос / ответ": f"{usage.get('promptTokenCount', 0)} / {usage.get('candidatesTokenCount', 0)}",
+            "Завершение": candidate.get("finishReason", "—"),
+            "Версия модели": body.get("modelVersion", "—"),
+            "_tokens": int(usage.get("totalTokenCount") or 0),
+        },
+        elapsed,
+    )
+    return analysis
+
+
+SOURCE_NOTE = {"preset": " (из пресета)", "adjusted": " (сверено с БЖУ)"}
+PROXY_STATUS = {
+    200: "OK",
+    400: "запрос отклонён",
+    401: "неверный токен прокси",
+    403: "доступ запрещён",
+    404: "модель или путь не найдены",
+    405: "метод не разрешён",
+    429: "лимит Gemini исчерпан",
+    500: "ошибка на стороне прокси или Gemini",
+    502: "прокси не достучался до Gemini",
+    503: "Gemini перегружен",
+    504: "таймаут",
+}
+
+
+def upstream_error(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+        message = body.get("error", {}).get("message") if isinstance(body.get("error"), dict) else body.get("error")
+    except ValueError:
+        message = None
+    return str(message or response.text or response.reason_phrase)[:300]
+
+
+async def post(url: str, headers: dict[str, str], payload: dict, operation: str, context: dict) -> tuple[httpx.Response, float]:
+    """Sends one request and writes the transport-level record to the proxy log."""
+    via_proxy = "x-proxy-token" in headers
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            request = build_request(text, image, history, "\n".join(filter(None, [note, reference_note(references or [])])))
-            response = await client.post(url, json=request, headers=headers)
+            response = await client.post(url, content=body, headers={**headers, "Content-Type": "application/json"})
     except httpx.HTTPError as exc:
-        raise GeminiError(f"Нет связи с Gemini: {exc.__class__.__name__}") from exc
-    if response.status_code != 200:
-        try:
-            message = response.json().get("error", {}).get("message") or response.text
-        except ValueError:
-            message = response.text
-        raise GeminiError(f"Gemini ответил {response.status_code}: {str(message)[:300]}")
-    return parse_response(response.json(), day, fallback_time, references)
+        elapsed = (time.perf_counter() - started) * 1000
+        target = "прокси" if via_proxy else "Gemini"
+        message = f"Нет связи с {target}: {exc.__class__.__name__} {exc}".strip()[:300]
+        if via_proxy:
+            log_event("proxy", "error", f"{operation}: нет связи", message, {"Адрес": url.split("?")[0], "Отправлено, КБ": round(len(body) / 1024, 1)}, elapsed)
+        log_event("gemini", "error", "Запрос не выполнен", message, context, elapsed)
+        raise GeminiError(message) from exc
+    elapsed = (time.perf_counter() - started) * 1000
+    if via_proxy:
+        log_proxy(response, elapsed, operation, len(body))
+    return response, elapsed
+
+
+def log_proxy(response: httpx.Response, elapsed: float, operation: str, sent: int) -> None:
+    status = response.status_code
+    upstream = response.headers.get("x-proxy-upstream-ms")
+    vercel_id = response.headers.get("x-vercel-id", "")
+    region = response.headers.get("x-proxy-region") or (vercel_id.split("::")[-2] if vercel_id.count("::") >= 2 else "")
+    details = {
+        "Статус": f"{status} — {PROXY_STATUS.get(status, response.reason_phrase)}",
+        "Всего, мс": round(elapsed),
+        "Регион функции": region or "—",
+        "Отправлено, КБ": round(sent / 1024, 1),
+        "Получено, КБ": round(len(response.content) / 1024, 1),
+        "Vercel ID": vercel_id or "—",
+    }
+    if upstream and upstream.isdigit():
+        details["Из них Gemini, мс"] = int(upstream)
+        details["Прокси и сеть, мс"] = max(0, round(elapsed) - int(upstream))
+    title = f"{operation} → {status} {PROXY_STATUS.get(status, '')}".strip()
+    level = "info"
+    if status != 200:
+        details["Ответ"] = upstream_error(response)
+        if reached_gemini(response):
+            details["Чья ошибка"] = "Gemini (прокси доставил запрос)"
+            title = f"{operation} → доставлено, Gemini ответил {status}"
+            level = "warning" if status == 429 or status >= 500 else "info"
+        else:
+            details["Чья ошибка"] = "прокси"
+            level = "error"
+    log_event("proxy", level, title, "", details, elapsed)
+
+
+def reached_gemini(response: httpx.Response) -> bool:
+    if response.status_code == 502:
+        return False
+    try:
+        return isinstance(response.json().get("error"), dict)
+    except (ValueError, AttributeError):
+        return False
+
+
+async def check_connection() -> dict:
+    """A cheap countTokens round trip that exercises the whole chain without spending generation quota."""
+    if not configured():
+        return {"ok": False, "message": "Gemini не настроен на сервере"}
+    url, headers = endpoint("countTokens")
+    payload = {"contents": [{"role": "user", "parts": [{"text": "проверка связи"}]}]}
+    try:
+        response, elapsed = await post(url, headers, payload, "Проверка связи", {"Операция": "countTokens"})
+    except GeminiError as exc:
+        return {"ok": False, "message": str(exc)}
+    ok = response.status_code == 200
+    message = f"Цепочка работает, {round(elapsed)} мс" if ok else f"{response.status_code}: {upstream_error(response)}"
+    if not ok:
+        log_event("gemini", "error", f"Проверка связи: {response.status_code}", upstream_error(response), {"Операция": "countTokens"}, elapsed)
+    return {"ok": ok, "status": response.status_code, "elapsed_ms": round(elapsed), "message": message}

@@ -11,6 +11,7 @@ from app.db.backup import BackupDocument, BackupSessionLocal, DailyMirror
 from app.db.models import NutritionEntry, Preset, UserSettings, WaterLog, WeightLog
 from app.db.session import SessionLocal, dev_mode
 from app.schemas.nutrition import EntryIn, PresetCreate
+from app.services.applog import error_details, log_event
 from app.services.backup import TARGET_KEYS, build_daily_backup, preset_document, settings_document
 from app.services.gdrive import DriveBackup
 from app.services.json_import import assign_missing_ids, parse_entries
@@ -42,6 +43,14 @@ class MirrorResult:
 
 
 DEV_BACKUP_SKIPPED = "Dev-режим: резервная база не используется."
+SYNC_TITLES = {
+    "json_import": "Импорт JSON",
+    "manual_backup": "Ручной бэкап",
+    "scheduled_backup": "Плановый бэкап",
+    "backup_push": "Обновление зеркала",
+    "disaster_restore": "Восстановление из резервной базы",
+    "drive_restore": "Восстановление с Google Drive",
+}
 
 
 def clip(text: str) -> str:
@@ -54,6 +63,9 @@ class MirrorService:
         self.drive = drive
 
     async def _log(self, sync_type: str, status: str, items_processed: int, details: str) -> None:
+        if not dev_mode.get():
+            ok = status == "success"
+            log_event("app", "info" if ok else "error", f"{SYNC_TITLES.get(sync_type, sync_type)}: {'готово' if ok else 'ошибка'}", clip(details), {"Обработано": items_processed})
         async with SessionLocal() as session:
             await add_log(session, sync_type, status, items_processed, clip(details))
 
@@ -101,8 +113,8 @@ class MirrorService:
     async def scheduled(self) -> None:
         try:
             await self.push_all("scheduled_backup")
-        except Exception:
-            logger.exception("scheduled backup failed")
+        except Exception as exc:
+            log_event("app", "error", "Плановый бэкап упал", str(exc)[:300], error_details(exc))
 
     async def restore_all(self) -> MirrorResult:
         if dev_mode.get():
@@ -201,7 +213,6 @@ class MirrorService:
                     )
                 await backup.commit()
         except Exception as exc:
-            logger.exception("backup push failed")
             details = clip(f"Не удалось записать в резервную базу: {exc}")
             return MirrorResult("error", 0, details, days, "error", details)
         written = sum(1 for payload in payloads.values() if payload is not None)

@@ -9,8 +9,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "pwa-192.png", "pwa-512.png"],
       manifest: {
-        name: "Хроники выживания — Трекер питания",
-        short_name: "Хроники",
+        name: "AnemoBook — трекер питания",
+        short_name: "AnemoBook",
         description: "Журнал провизии, баланс HP, вода и вес",
         lang: "ru",
         display: "standalone",

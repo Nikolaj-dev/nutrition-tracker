@@ -20,6 +20,11 @@ _dev_sessions = async_sessionmaker(dev_engine, expire_on_commit=False, class_=As
 dev_mode: ContextVar[bool] = ContextVar("dev_mode", default=False)
 
 
+def MainSessionLocal() -> AsyncSession:
+    """Always the real schema, regardless of dev mode."""
+    return _main_sessions()
+
+
 def SessionLocal() -> AsyncSession:
     return (_dev_sessions if dev_mode.get() else _main_sessions)()
 

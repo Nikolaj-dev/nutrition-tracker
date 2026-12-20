@@ -3,6 +3,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.auth import COOKIE_NAME, LoginThrottle, credentials_match, issue_token, signing_key, token_valid
 from app.core.config import get_settings
+from app.services.applog import log_event
 
 router = APIRouter(prefix="/auth")
 throttle = LoginThrottle()
@@ -48,12 +49,16 @@ async def login(payload: LoginIn, request: Request, response: Response):
         return {"enabled": False, "authenticated": True}
     client = client_ip(request)
     wait = throttle.retry_after(client)
+    agent = request.headers.get("user-agent", "")[:200]
     if wait:
+        log_event("app", "warning", "Вход заблокирован: слишком много попыток", f"IP {client}", {"IP": client, "Разблокировка через, с": wait, "Браузер": agent})
         raise HTTPException(429, f"Слишком много попыток. Повторите через {max(1, wait // 60)} мин.", headers={"Retry-After": str(wait)})
     if not credentials_match(payload.username.strip(), payload.password, settings.auth_username, settings.auth_password):
         throttle.fail(client)
+        log_event("app", "warning", "Неудачная попытка входа", f"IP {client}", {"IP": client, "Логин": payload.username.strip()[:60], "Браузер": agent})
         raise HTTPException(401, "Неверный логин или пароль")
     throttle.reset(client)
+    log_event("app", "info", "Вход выполнен", f"IP {client}", {"IP": client, "Браузер": agent})
     ttl = settings.auth_session_days * 86_400
     response.set_cookie(
         COOKIE_NAME,

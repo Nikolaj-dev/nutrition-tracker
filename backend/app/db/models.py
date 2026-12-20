@@ -89,6 +89,21 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AppLog(Base):
+    __tablename__ = "app_logs"
+    __table_args__ = (Index("ix_app_logs_source_id", "source", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    source: Mapped[str] = mapped_column(String(16))
+    level: Mapped[str] = mapped_column(String(8))
+    title: Mapped[str] = mapped_column(String(200))
+    message: Mapped[str] = mapped_column(Text, default="")
+    # [[key, value], ...]: a list keeps the display order that a JSONB object would sort away.
+    details: Mapped[list] = mapped_column(JSONB, default=list)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class SyncLog(Base):
     __tablename__ = "sync_logs"
 

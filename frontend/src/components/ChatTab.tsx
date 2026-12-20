@@ -3,6 +3,7 @@ import type { Shared } from "../App";
 import { api, messageOf } from "../api";
 import { dayMonth, formatTime, iconFor, ru, todayKey } from "../format";
 import type { ChatItem, ChatMessage } from "../types";
+import { useBackClose } from "../useBackClose";
 import { Icon } from "./Icons";
 
 const MAX_SIDE = 1280;
@@ -52,13 +53,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
   const input = useRef<HTMLTextAreaElement>(null);
   const Speech = speechClass();
 
-  useEffect(() => {
-    // The system back gesture should close the full-screen chat, not leave the app.
-    if (!window.history.state?.chat) window.history.pushState({ chat: true }, "");
-    const onPop = () => onClose();
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  const back = useBackClose("chat", onClose);
 
   useEffect(() => {
     const field = input.current;
@@ -82,7 +77,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
   }, [messages, pending, error]);
 
   function openJournal(day: string) {
-    window.history.replaceState(null, "");
+    back.release();
     setDate(day);
     goTo("journal");
   }
@@ -146,7 +141,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
   return (
     <section className="chat-pane">
       <div className="tg-header">
-        <button type="button" className="icon-btn tg-back" aria-label="Назад" onClick={() => (window.history.state?.chat ? window.history.back() : onClose())}>
+        <button type="button" className="icon-btn tg-back" aria-label="Назад" onClick={back.close}>
           <Icon name="chevron" size={22} />
         </button>
         <div className="tg-avatar">🧪</div>

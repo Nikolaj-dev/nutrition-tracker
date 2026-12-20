@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -10,11 +11,13 @@ from fastapi.responses import JSONResponse
 from app.api.auth import PUBLIC_PATHS, auth_enabled, is_authenticated
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
+from app.api.logs import router as logs_router
 from app.api.router import router
 from app.core.config import get_settings
 from app.core.timeutil import ZONE, cron_hours
 from app.db.backup import backup_engine, init_backup_schema
 from app.db.session import SessionLocal, dev_engine, dev_mode, engine
+from app.services import applog, gemini
 from app.services.dev_seed import ensure_dev_data
 from app.services.gdrive import DriveBackup
 from app.services.mirror import MirrorService
@@ -27,6 +30,7 @@ DEV_HEADER = "x-dev-mode"
 
 drive_backup = DriveBackup()
 mirror_service = MirrorService(drive_backup)
+db_log_handler = applog.DatabaseLogHandler()
 
 
 async def prepare_storage() -> None:
@@ -36,19 +40,21 @@ async def prepare_storage() -> None:
     try:
         await init_backup_schema()
         mirrored, _ = await mirror_service.mirror_stats()
-    except Exception:
-        logger.exception("backup database is unavailable")
+    except Exception as exc:
+        applog.log_event("app", "error", "Резервная база недоступна", str(exc)[:300], applog.error_details(exc))
         return
     if empty and mirrored:
-        logger.info("main database is empty, restoring %s days from backup database", mirrored)
+        applog.log_event("app", "warning", "Основная база пуста — восстанавливаю из резервной", f"Дней в зеркале: {mirrored}")
         await mirror_service.restore_all()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.mirror = mirror_service
+    applog.writer.start()
+    logging.getLogger().addHandler(db_log_handler)
     if not auth_enabled():
-        logger.warning("AUTH_PASSWORD is empty: the API is open without login")
+        applog.log_event("app", "warning", "Вход без пароля", "AUTH_PASSWORD пуст — API открыт без логина")
     drive_backup.start()
     logger.info("google drive backup %s", "enabled" if drive_backup.enabled else "disabled (no token or folder id)")
     await prepare_storage()
@@ -65,17 +71,32 @@ async def lifespan(app: FastAPI):
     )
     scheduler.start()
     logger.info("backup mirror scheduled at hours %s", cron_hours(settings.sync_interval_hours))
+    applog.log_event(
+        "app",
+        "info",
+        "Сервер запущен",
+        details={
+            "Вход по паролю": "включён" if auth_enabled() else "выключен",
+            "Google Drive": "включён" if drive_backup.enabled else "не настроен",
+            "Gemini": ("через прокси" if settings.gemini_proxy_url else "напрямую") if gemini.configured() else "не настроен",
+            "Модель": settings.gemini_model,
+            "Бэкап, часы": cron_hours(settings.sync_interval_hours),
+        },
+    )
     try:
         yield
     finally:
+        applog.log_event("app", "info", "Сервер остановлен")
         scheduler.shutdown(wait=False)
         await drive_backup.stop()
+        logging.getLogger().removeHandler(db_log_handler)
+        await applog.writer.stop()
         await engine.dispose()
         await dev_engine.dispose()
         await backup_engine.dispose()
 
 
-app = FastAPI(title="Nutrition Tracker", lifespan=lifespan)
+app = FastAPI(title="AnemoBook", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -93,6 +114,23 @@ async def require_login(request: Request, call_next):
         dev_mode.reset(token)
 
 
+@app.middleware("http")
+async def log_failures(request: Request, call_next):
+    started = time.perf_counter()
+    try:
+        return await call_next(request)
+    except Exception as exc:
+        applog.log_event(
+            "app",
+            "error",
+            f"Ошибка сервера: {request.method} {request.url.path}",
+            f"{type(exc).__name__}: {exc}"[:300],
+            applog.error_details(exc),
+            (time.perf_counter() - started) * 1000,
+        )
+        return JSONResponse({"detail": "Внутренняя ошибка сервера — подробности в журнале событий"}, status_code=500)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -103,3 +141,4 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api")
 app.include_router(router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
+app.include_router(logs_router, prefix="/api")

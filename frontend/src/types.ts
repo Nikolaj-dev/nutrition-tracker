@@ -145,6 +145,41 @@ export type ChatMessage = {
   created_at: string;
 };
 
+export type LogSource = "app" | "gemini" | "proxy";
+export type LogLevel = "info" | "warning" | "error";
+export type LogValue = string | number | boolean | null | LogValue[] | { [key: string]: LogValue };
+
+export type LogItem = {
+  id: number;
+  created_at: string;
+  source: LogSource;
+  level: LogLevel;
+  title: string;
+  message: string;
+  details: [string, LogValue][];
+  duration_ms: number | null;
+};
+
+export type LogSummary = {
+  total: number;
+  errors: number;
+  warnings: number;
+  avg_ms: number | null;
+  last_at: string | null;
+  tokens?: number;
+  model?: string;
+  configured?: boolean;
+  avg_overhead_ms?: number | null;
+  region?: string | null;
+  last_ok?: boolean | null;
+  enabled?: boolean;
+  url?: string;
+};
+
+export type LogPage = { items: LogItem[]; has_more: boolean; summary: LogSummary; badges: Record<LogSource, number> };
+
+export type ConnectionCheck = { ok: boolean; status?: number; elapsed_ms?: number; message: string };
+
 export type ChatSend = { text: string; date: string; image: { mime_type: string; data: string } | null };
 
 export type SyncAction = {

@@ -4,6 +4,7 @@ import { api, isDevMode, messageOf, setDevMode } from "../api";
 import { formatStamp, ru, syncTypeLabel } from "../format";
 import type { Settings, SettingsSection, SyncAction, SyncStatus } from "../types";
 import { Icon } from "./Icons";
+import { LogsScreen } from "./LogsScreen";
 
 const SAMPLE = `{
   "id": "2026-12-17_09-15-00_1",
@@ -108,6 +109,8 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
   const [goals, setGoals] = useState<Goals | null>(null);
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<Restore | null>(null);
+  const [showLogs, setShowLogs] = useState(false);
+  const [logErrors, setLogErrors] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const devMode = isDevMode();
 
@@ -118,6 +121,10 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
       setSaved(fresh);
       setGoals((current) => (current && !resetGoals ? current : fresh));
       setStatus(syncStatus);
+      api.logs("app", true).then(
+        (page) => setLogErrors(Object.values(page.badges).reduce((sum, count) => sum + count, 0)),
+        () => undefined,
+      );
     } catch (reason) {
       setReport({ section: "goals", ok: false, text: messageOf(reason, "Не удалось загрузить настройки") });
     }
@@ -435,6 +442,18 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
       </Panel>
 
       <div className="group-title">Приложение</div>
+      <button type="button" className="panel panel-link" onClick={() => setShowLogs(true)}>
+        <span className="panel-head">
+          <span className="panel-ico">📜</span>
+          <span className="panel-text">
+            <span className="panel-title">Журнал событий</span>
+            <span className="panel-hint">приложение, Gemini и прокси — понятным языком</span>
+          </span>
+          {logErrors > 0 && <span className="logs-badge">{logErrors}</span>}
+          <span className="acc-chevron side"><Icon name="chevron" size={16} /></span>
+        </span>
+      </button>
+
       <Panel id="account" icon="👤" title="Аккаунт" hint={logout ? "вход по логину и паролю" : "вход без пароля"} open={open.has("account")} onToggle={() => toggle("account")}>
         {logout ? (
           <button type="button" className="btn-outline wide" onClick={logout}>Выйти из аккаунта</button>
@@ -463,6 +482,15 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
           </div>
         )}
       </div>
+
+      {showLogs && (
+        <LogsScreen
+          onClose={() => {
+            setShowLogs(false);
+            void loadSystem();
+          }}
+        />
+      )}
 
       {confirmRestore && (
         <div className="modal-backdrop">

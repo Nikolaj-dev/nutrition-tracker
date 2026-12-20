@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.timeutil import month_cluster, now_tz, week_cluster
+from app.services.applog import log_event
 
 logger = logging.getLogger(__name__)
 
@@ -232,10 +233,12 @@ class DriveBackup:
             self._wake.clear()
             days, documents = self._days, self._documents
             self._days, self._documents = {}, {}
+            started = time.perf_counter()
             try:
-                await self.client.sync(days, documents)
+                written = await self.client.sync(days, documents)
             except Exception as exc:
-                logger.warning("drive backup failed: %s", exc)
+                if not self.status.last_error:
+                    log_event("app", "warning", "Google Drive: выгрузка не удалась", str(exc)[:300], {"Дней в очереди": len(days), "Повтор": "раз в минуту"})
                 for day, payload in days.items():
                     self._days.setdefault(day, payload)
                 for key, payload in documents.items():
@@ -246,6 +249,18 @@ class DriveBackup:
                 await asyncio.sleep(60)
                 self._wake.set()
                 continue
+            elapsed = (time.perf_counter() - started) * 1000
+            if self.status.last_error:
+                log_event("app", "info", "Google Drive: связь восстановлена", "Очередь выгружена после ошибки", duration_ms=elapsed)
+            removed = len(days) - written
+            log_event(
+                "app",
+                "info",
+                f"Google Drive: выгружено дней — {written}",
+                ", ".join(day.isoformat() for day in sorted(days)[:10]) + (" …" if len(days) > 10 else ""),
+                {"Удалено пустых": removed} if removed else {},
+                elapsed,
+            )
             self.status.last_success_at = now_tz()
             self.status.last_error = ""
             self.status.pending_days = len(self._days)

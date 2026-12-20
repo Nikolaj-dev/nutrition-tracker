@@ -25,7 +25,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
   return (
     <main className="login-screen">
       <form className="modal-card login-card" onSubmit={(event) => void submit(event)}>
-        <h1 className="section-title login-title">Хроники выживания</h1>
+        <h1 className="section-title login-title">AnemoBook</h1>
         <p className="modal-text">Вход в журнал провизии</p>
         <input
           className="form-input"

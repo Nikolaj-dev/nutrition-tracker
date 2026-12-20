@@ -177,7 +177,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     return (
       <section>
         {header}
-        {error ? <div className="detail-box error">{error}</div> : <div className="muted-center">Загрузка хроник…</div>}
+        {error ? <div className="detail-box error">{error}</div> : <div className="muted-center">Загрузка AnemoBook…</div>}
       </section>
     );
   }

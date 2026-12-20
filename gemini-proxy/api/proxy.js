@@ -21,11 +21,22 @@ export default async function handler(req, res) {
   const path = String(req.query.path || "");
   if (!ALLOWED_PATH.test(path)) return res.status(400).json({ error: "path is not allowed" });
 
-  const upstream = await fetch(UPSTREAM + path, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-    body: JSON.stringify(req.body ?? {}),
-  });
+  res.setHeader("cache-control", "no-store");
+  res.setHeader("x-proxy-region", process.env.VERCEL_REGION || "");
+  const started = Date.now();
+  let upstream;
+  try {
+    upstream = await fetch(UPSTREAM + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+      body: JSON.stringify(req.body ?? {}),
+    });
+  } catch (error) {
+    res.setHeader("x-proxy-upstream-ms", String(Date.now() - started));
+    return res.status(502).json({ error: `Gemini is unreachable: ${error?.cause?.code || error?.name || "fetch failed"}` });
+  }
+  const body = Buffer.from(await upstream.arrayBuffer());
+  res.setHeader("x-proxy-upstream-ms", String(Date.now() - started));
   res.status(upstream.status).setHeader("content-type", upstream.headers.get("content-type") || "application/json");
-  res.send(Buffer.from(await upstream.arrayBuffer()));
+  res.send(body);
 }
