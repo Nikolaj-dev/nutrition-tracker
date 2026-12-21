@@ -182,7 +182,9 @@ def context_note(day: date, now: datetime, targets: dict, eaten: dict) -> str:
 
 def build_request(text: str, image: ChatImage | None, history: list[tuple[str, str]], note: str) -> dict:
     contents = [{"role": "model" if role == "bot" else "user", "parts": [{"text": message}]} for role, message in history[-HISTORY_LIMIT:] if message]
-    parts: list[dict] = [{"text": f"[{note}]\n{text or 'Что на фото? Запиши.'}"}]
+    voice = image is not None and image.mime_type.startswith("audio/")
+    default = "Это голосовое сообщение: пойми, что я съел или выпил, и запиши." if voice else "Что на фото? Запиши."
+    parts: list[dict] = [{"text": f"[{note}]\n{text or default}"}]
     if image is not None:
         parts.append({"inline_data": {"mime_type": image.mime_type, "data": image.data_base64}})
     contents.append({"role": "user", "parts": parts})
@@ -252,7 +254,7 @@ async def analyze(
     request = build_request(text, image, history, "\n".join(filter(None, [note, catalog_note(catalog or []), reference_note(references or [])])))
     asked = {
         "Сообщение": text or "(только фото)",
-        "Фото": "да" if image else "нет",
+        "Вложение": ("голосовое" if image.mime_type.startswith("audio/") else "фото") if image else "нет",
         "Реплик в истории": len(history[-HISTORY_LIMIT:]),
         "Продуктов в каталоге": len(catalog or []),
         "Пресетов в справочнике": len(references or []),

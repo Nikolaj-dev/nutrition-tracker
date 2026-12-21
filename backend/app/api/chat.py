@@ -91,7 +91,8 @@ async def run_chat(session: AsyncSession, text: str, image: gemini.ChatImage | N
         raw = await create_entry_row(session, entry)
         items.append({**{key: raw[key] for key in ("id", "entry_type", "item_name", "amount_text", "calories", "calories_dev")}, "source": source})
 
-    user = ChatMessage(role="user", text=text, has_photo=image is not None, consumed_date=day, items=[], created_at=now)
+    voice = image is not None and image.mime_type.startswith("audio/")
+    user = ChatMessage(role="user", text=text or ("🎤 Голосовое сообщение" if voice else ""), has_photo=image is not None and not voice, consumed_date=day, items=[], created_at=now)
     bot = ChatMessage(role="bot", text=analysis.reply, has_photo=False, consumed_date=day, items=items, created_at=now_tz())
     session.add_all([user, bot])
     await session.commit()

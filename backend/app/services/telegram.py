@@ -17,13 +17,14 @@ POLL_SECONDS = 25
 TIMEOUT = httpx.Timeout(POLL_SECONDS + 20.0, connect=10.0)
 BACKOFF = (5, 15, 60)
 IMAGE_MIME = ("image/jpeg", "image/png", "image/webp")
+AUDIO_MIME = ("audio/ogg", "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/aac", "audio/mp4", "audio/flac")
 UNDO = "undo:"
 COMMANDS = [
     {"command": "today", "description": "Итоги дня"},
     {"command": "help", "description": "Как пользоваться"},
 ]
 HELP = (
-    "Пишите, что съели или выпили, или пришлите фото еды — запишу в AnemoBook, как чат в приложении.\n"
+    "Пишите, что съели или выпили, надиктуйте голосовым или пришлите фото еды — запишу в AnemoBook, как чат в приложении.\n"
     "Например: «кофе с молоком и 2 кубика сахара», «на обед борщ 300 г и хлеб».\n"
     "Время можно указать в тексте: «в 8:30 овсянка».\n\n"
     "/today — итоги дня\n"
@@ -171,7 +172,7 @@ class TelegramBot:
         if image is False:
             return
         if not text and image is None:
-            await self.say(chat_id, "Пришлите текст или фото еды.")
+            await self.say(chat_id, "Пришлите текст, фото еды или голосовое сообщение.")
             return
         await self.chat(chat_id, text, image)
 
@@ -183,16 +184,19 @@ class TelegramBot:
 
     async def image_of(self, chat_id: int, message: dict) -> gemini.ChatImage | None | bool:
         """The attached photo as base64; False when it was attached but cannot be used (the user has been told)."""
+        voice = message.get("voice") or (message.get("audio") if str((message.get("audio") or {}).get("mime_type", "")) in AUDIO_MIME else None)
         if message.get("photo"):
             file_id, mime_type = message["photo"][-1]["file_id"], "image/jpeg"
         elif str((message.get("document") or {}).get("mime_type", "")) in IMAGE_MIME:
             file_id, mime_type = message["document"]["file_id"], message["document"]["mime_type"]
+        elif voice:
+            file_id, mime_type = voice["file_id"], str(voice.get("mime_type") or "audio/ogg")
         else:
             return None
         await self.call("sendChatAction", chat_id=chat_id, action="typing")
         data = base64.b64encode(await self.download(file_id)).decode("ascii")
         if len(data) > MAX_IMAGE_BASE64:
-            await self.say(chat_id, "Фото слишком большое — пришлите его как фото, а не файлом.")
+            await self.say(chat_id, "Голосовое слишком длинное — запишите короче." if voice else "Фото слишком большое — пришлите его как фото, а не файлом.")
             return False
         return gemini.ChatImage(mime_type, data)
 
