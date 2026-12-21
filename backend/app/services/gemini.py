@@ -16,6 +16,9 @@ from app.services.catalog import name_key
 
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 HISTORY_LIMIT = 12
+# Background jobs (picture search) wait out "high demand" answers instead of giving up for minutes.
+BUSY_STATUSES = (429, 503)
+BUSY_PAUSES = (5, 15, 40)
 REFERENCE_LIMIT = 60
 GOOGLE_API = "https://generativelanguage.googleapis.com/"
 
