@@ -96,9 +96,10 @@ class MirrorService:
         await self._log("json_import", status, len(parsed), details if status == "success" else f"{details} {backup.details}")
         return MirrorResult("success", len(parsed), details, dates, backup.status, backup.details)
 
-    async def push_dates(self, days: list[date]) -> MirrorResult:
+    async def push_dates(self, days: list[date], photos: bool = False) -> MirrorResult:
+        """photos=True also re-uploads the user's product photos — only when they or product names changed."""
         async with self.lock:
-            result = await self._push_unlocked(sorted(set(days)))
+            result = await self._push_unlocked(sorted(set(days)), photos=photos)
         if result.status == "error":
             await self._log("backup_push", "error", 0, result.details)
         return result
@@ -119,7 +120,7 @@ class MirrorService:
                 days.update(await backup.scalars(select(DailyMirror.day)))
         except Exception as exc:
             return MirrorResult("error", 0, clip(f"Резервная база недоступна: {exc}"))
-        return await self._push_unlocked(sorted(days), to_drive)
+        return await self._push_unlocked(sorted(days), to_drive, photos=True)
 
     async def scheduled(self) -> None:
         try:
@@ -214,7 +215,7 @@ class MirrorService:
             latest = await backup.scalar(select(func.max(DailyMirror.generated_at)))
         return int(count or 0), latest
 
-    async def _push_unlocked(self, days: list[date], to_drive: bool = True) -> MirrorResult:
+    async def _push_unlocked(self, days: list[date], to_drive: bool = True, photos: bool = False) -> MirrorResult:
         if dev_mode.get():
             return MirrorResult("success", 0, DEV_BACKUP_SKIPPED, days, "success", DEV_BACKUP_SKIPPED)
         try:
@@ -235,6 +236,8 @@ class MirrorService:
                     "presets": [preset_document(preset) for preset in await all_presets(session)],
                     "products": catalog.products_document(list(await session.scalars(select(Product)))),
                 }
+                if photos:
+                    documents["photos"] = await catalog.photos_document(session)
             if self.drive is not None and to_drive:
                 self.drive.enqueue(payloads, documents)
             async with BackupSessionLocal() as backup:
@@ -314,6 +317,8 @@ class MirrorService:
                         session.add(Preset(**preset.model_dump(), created_at=now))
                 await apply_settings(session, documents.get("settings"), days)
                 await catalog.apply_document(session, documents.get("products"))
+                await session.flush()
+                await catalog.apply_photos(session, documents.get("photos"))
                 await session.commit()
         except Exception as exc:
             return MirrorResult("error", 0, clip(f"Не удалось записать восстановленные данные: {exc}"))

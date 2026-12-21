@@ -1,10 +1,11 @@
 import asyncio
+import base64
 from types import SimpleNamespace
 
 import httpx
 
 from app.services import gemini
-from app.services.catalog import clean_name, name_key, products_document
+from app.services.catalog import clean_name, decode_photo, name_key, products_document
 from app.services.gdrive import inbox_payload
 from app.services.product_images import FALLBACK, ICONS, fetch_icon, known_icon, sniff
 
@@ -43,6 +44,14 @@ def test_catalogue_backup_keeps_spellings_and_icons_but_not_photo_bytes():
     assert document[1] == {"name": "Сахар", "entry_type": "food", "aliases": ["сахар рафинад"], "image_ref": "fluent-emoji-flat:candy", "photo": "icon"}
     assert known_icon("fluent-emoji-flat:candy") == "candy"
     assert known_icon("other-set:candy") == "" and known_icon("fluent-emoji-flat:nope") == ""
+
+
+def test_backed_up_photos_are_checked_before_restore():
+    good = {"name": "Сыр", "mime_type": "image/jpeg", "data": base64.b64encode(JPEG).decode()}
+    assert decode_photo(good) == ("Сыр", "image/jpeg", JPEG)
+    assert decode_photo({**good, "mime_type": "image/svg+xml"}) is None
+    assert decode_photo({**good, "data": "not base64!"}) is None
+    assert decode_photo({**good, "name": ""}) is None
 
 
 def test_user_photos_are_sniffed_by_magic_bytes():

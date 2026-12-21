@@ -19,7 +19,7 @@ UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 FOLDER = "application/vnd.google-apps.folder"
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 DOWNLOAD_CONCURRENCY = 8
-DOCUMENT_FILES = {"_settings.json": "settings", "_presets.json": "presets", "_products.json": "products"}
+DOCUMENT_FILES = {"_settings.json": "settings", "_presets.json": "presets", "_products.json": "products", "_photos.json": "photos"}
 GOOGLE_DOC = "application/vnd.google-apps.document"
 INBOX_FOLDER = "AnemoBook Inbox"
 INBOX_MARKER = "ANEMOBOOK_IMPORT"

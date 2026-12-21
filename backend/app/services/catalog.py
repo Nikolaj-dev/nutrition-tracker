@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import binascii
 from datetime import date
 
 from sqlalchemy import Text, cast, func, or_, select, update
@@ -143,7 +145,7 @@ async def rename(session: AsyncSession, product: Product, new_name: str) -> list
 
 
 def products_document(products: list[Product]) -> list[dict]:
-    """The catalogue for backups: spellings and icon choices. User photos stay out to keep the file small."""
+    """The catalogue for backups: spellings and icon choices; user photos go to their own document."""
     return [
         {
             "name": product.name,
@@ -154,6 +156,51 @@ def products_document(products: list[Product]) -> list[dict]:
         }
         for product in sorted(products, key=lambda item: item.key)
     ]
+
+
+PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
+MAX_PHOTO_BYTES = 2_000_000
+
+
+async def photos_document(session: AsyncSession) -> list[dict]:
+    """The user's own product photos as base64, kept apart from the catalogue so day pushes stay small."""
+    rows = await session.execute(select(Product.name, Product.image_type, Product.image).where(Product.image_source == "user").order_by(Product.key))
+    return [
+        {"name": name, "mime_type": mime_type, "data": base64.b64encode(data).decode("ascii")}
+        for name, mime_type, data in rows
+        if data and mime_type in PHOTO_TYPES
+    ]
+
+
+def decode_photo(item) -> tuple[str, str, bytes] | None:
+    if not isinstance(item, dict) or item.get("mime_type") not in PHOTO_TYPES:
+        return None
+    try:
+        data = base64.b64decode(str(item.get("data") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    name = str(item.get("name") or "")
+    if not name or not data or len(data) > MAX_PHOTO_BYTES:
+        return None
+    return name, item["mime_type"], data
+
+
+async def apply_photos(session: AsyncSession, document) -> int:
+    if not isinstance(document, list):
+        return 0
+    restored = 0
+    for item in document:
+        photo = decode_photo(item)
+        if photo is None:
+            continue
+        name, mime_type, data = photo
+        product = await find(session, name)
+        if product is None:
+            continue
+        product.image, product.image_type, product.image_source = data, mime_type, "user"
+        product.image_ref, product.image_checked_at = "", now_tz()
+        restored += 1
+    return restored
 
 
 async def apply_document(session: AsyncSession, document) -> int:

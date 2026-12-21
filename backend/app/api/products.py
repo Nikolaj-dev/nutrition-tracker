@@ -96,7 +96,7 @@ async def product_image(request: Request, name: str = Query(min_length=1, max_le
 
 
 @router.put("/products/image")
-async def upload_product_image(body: ProductImageIn, name: str = Query(min_length=1, max_length=300)):
+async def upload_product_image(body: ProductImageIn, request: Request, name: str = Query(min_length=1, max_length=300)):
     try:
         data = base64.b64decode(body.data, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -109,16 +109,20 @@ async def upload_product_image(body: ProductImageIn, name: str = Query(min_lengt
         product.image, product.image_type, product.image_source = data, mime_type, "user"
         product.image_checked_at = now_tz()
         await session.commit()
+    await mirror_of(request).push_dates([], photos=True)
     return {"image_source": "user"}
 
 
 @router.delete("/products/image", status_code=204)
-async def delete_product_image(name: str = Query(min_length=1, max_length=300)):
+async def delete_product_image(request: Request, name: str = Query(min_length=1, max_length=300)):
     async with MainSessionLocal() as session:
         product = await main_product(session, name)
+        had_photo = product.image_source == "user"
         product.image, product.image_type, product.image_source = None, "", "removed"
         product.image_checked_at = now_tz()
         await session.commit()
+    if had_photo:
+        await mirror_of(request).push_dates([], photos=True)
     return Response(status_code=204)
 
 
@@ -146,7 +150,7 @@ async def merge_products(body: ProductMerge, request: Request, session: AsyncSes
     except catalog.CatalogError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await session.commit()
-    await mirror_of(request).push_dates(days)
+    await mirror_of(request).push_dates(days, photos=True)
     return {"name": target.name, "merged": len(sources), "days": len(days)}
 
 
@@ -160,5 +164,5 @@ async def rename_product(product_id: int, body: ProductRename, request: Request,
     except catalog.CatalogError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await session.commit()
-    await mirror_of(request).push_dates(days)
+    await mirror_of(request).push_dates(days, photos=True)
     return {"name": product.name, "days": len(days)}
