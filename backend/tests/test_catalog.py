@@ -7,7 +7,7 @@ import httpx
 from app.services import gemini
 from app.services.catalog import clean_name, decode_photo, name_key, products_document
 from app.services.gdrive import inbox_payload
-from app.services.product_images import FALLBACK, ICONS, fetch_icon, known_icon, sniff
+from app.services.product_images import FALLBACK, Iconify, icon_ref, known_icon, sniff
 
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64
 
@@ -36,14 +36,14 @@ def test_inbox_note_needs_the_marker_line_unless_it_sits_in_the_inbox_folder():
 
 def test_catalogue_backup_keeps_spellings_and_icons_but_not_photo_bytes():
     products = [
-        SimpleNamespace(name="Сахар", key="сахар", entry_type="food", aliases=["сахар рафинад"], image_source="icon", image_ref="fluent-emoji-flat:candy"),
+        SimpleNamespace(name="Сахар", key="сахар", entry_type="food", aliases=["сахар рафинад"], image_source="icon", image_ref="noto:candy"),
         SimpleNamespace(name="Кофе", key="кофе", entry_type="drink", aliases=[], image_source="user", image_ref=""),
     ]
     document = products_document(products)
     assert [item["name"] for item in document] == ["Кофе", "Сахар"]
-    assert document[1] == {"name": "Сахар", "entry_type": "food", "aliases": ["сахар рафинад"], "image_ref": "fluent-emoji-flat:candy", "photo": "icon"}
-    assert known_icon("fluent-emoji-flat:candy") == "candy"
-    assert known_icon("other-set:candy") == "" and known_icon("fluent-emoji-flat:nope") == ""
+    assert document[1] == {"name": "Сахар", "entry_type": "food", "aliases": ["сахар рафинад"], "image_ref": "noto:candy", "photo": "icon"}
+    assert known_icon("noto:candy") == "candy"
+    assert known_icon("fluent-emoji-flat:candy") == "" and known_icon("noto:Bad Name") == ""
 
 
 def test_backed_up_photos_are_checked_before_restore():
@@ -60,22 +60,20 @@ def test_user_photos_are_sniffed_by_magic_bytes():
     assert sniff(b"<html>") is None
 
 
-def test_fetch_icon_asks_for_512px_flat_svg_and_rejects_anything_else():
+def test_icon_download_asks_for_512px_svg_and_rejects_anything_else():
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/hot-beverage.svg"):
+        if request.url.path == "/noto/hot-beverage.svg":
             assert request.url.params["width"] == "512"
             return httpx.Response(200, content=b'<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+        if request.url.path == "/noto/missing.svg":
+            return httpx.Response(404)
         return httpx.Response(200, content=b"<html>not found</html>")
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            good = await fetch_icon(client, "hot-beverage")
-            try:
-                await fetch_icon(client, "nothing")
-            except httpx.HTTPError:
-                return good, None
-            return good, "accepted"
+            iconify = Iconify(client)
+            return await iconify.svg("hot-beverage"), await iconify.svg("missing"), await iconify.svg("html")
 
-    good, bad = asyncio.run(run())
-    assert good.startswith(b"<svg") and bad is None
-    assert len(ICONS) == len(set(ICONS)) and all(icon in ICONS for icon in FALLBACK.values())
+    good, missing, html = asyncio.run(run())
+    assert good.startswith(b"<svg") and missing is None and html is None
+    assert all(known_icon(icon_ref(icon)) == icon for icon in FALLBACK.values())

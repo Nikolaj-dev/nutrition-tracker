@@ -1,38 +1,28 @@
 import asyncio
 import contextlib
-import io
-from dataclasses import dataclass
+import re
+import time
 from datetime import timedelta
 
 import httpx
-from PIL import Image, UnidentifiedImageError
 from sqlalchemy import or_, select
 
-from app.core.config import get_settings
 from app.core.timeutil import now_tz
 from app.db.models import Product
 from app.db.session import MainSessionLocal
 from app.services import catalog, gemini
 from app.services.applog import error_details, log_event
 
-# One flat cartoon set keeps every card in the same 2D style; it is the fallback when the stock search finds nothing.
-ICON_SET = "fluent-emoji-flat"
-ICON_URL = "https://api.iconify.design/{set}/{name}.svg?width=512&height=512"
-ICONS = (
-    "amphora avocado baby-bottle bacon bagel baguette-bread banana beans beer-mug bell-pepper bento-box beverage-box "
-    "birthday-cake blueberries bottle-with-popping-cork bowl-with-spoon bread broccoli brown-mushroom bubble-tea burrito "
-    "butter candy canned-food carrot cheese-wedge cherries chestnut chocolate-bar clinking-beer-mugs clinking-glasses "
-    "cocktail-glass coconut cooked-rice cookie cooking crab croissant cucumber cup-with-straw cupcake curry-rice custard "
-    "cut-of-meat dango doughnut dumpling ear-of-corn egg eggplant falafel fish-cake-with-swirl flatbread fondue "
-    "fork-and-knife-with-plate fortune-cookie french-fries fried-shrimp garlic ginger-root glass-of-milk grapes green-apple "
-    "green-salad hamburger honey-pot hot-beverage hot-dog hot-pepper ice ice-cream jar kiwi-fruit leafy-green lemon lime "
-    "lobster lollipop mango mate meat-on-bone melon moon-cake mushroom oden olive onion oyster pancakes pea-pod peach "
-    "peanuts pear pie pineapple pizza popcorn pot-of-food potato poultry-leg pouring-liquid pretzel red-apple rice-ball "
-    "rice-cracker roasted-sweet-potato sake salt sandwich shallow-pan-of-food shaved-ice shortcake shrimp soft-ice-cream "
-    "spaghetti squid steaming-bowl strawberry stuffed-flatbread sushi taco takeout-box tamale tangerine "
-    "teacup-without-handle teapot tomato tropical-drink tumbler-glass waffle watermelon wine-glass"
-).split()
+# Every card uses one emoji set from Iconify (Google Noto, flat 2D), so all pictures share a style.
+ICONIFY = "https://api.iconify.design"
+ICON_SET = "noto"
+ICON_URL = ICONIFY + "/{set}/{name}.svg?width=512&height=512"
+POOL_CATEGORY = "Food & Drink"
+POOL_TTL_SECONDS = 24 * 3600
+SEARCH_LIMIT = 32
+FOUND_LIMIT = 8
 FALLBACK = {"food": "fork-and-knife-with-plate", "drink": "cup-with-straw"}
+ICON_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_BYTES = 200_000
 BATCH = 40
 RETRY_AFTER = timedelta(days=1)
@@ -41,31 +31,9 @@ RETRY_SOON_SECONDS = 300
 TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 IMAGE_TYPES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png", b"RIFF": "image/webp", b"GIF8": "image/gif"}
 
-PIXABAY_API = "https://pixabay.com/api/"
-PIXABAY = "pixabay"
-PIXABAY_HOSTS = ("pixabay.com", "cdn.pixabay.com")
-PIXABAY_TYPES = ("vector", "illustration")
-PIXABAY_PAUSE = 0.7
-CANDIDATES = 4
-CHOOSE_BATCH = 8
-CARD_SIZE = 512
-PREVIEW_SIZE = 160
-MAX_DOWNLOAD = 5_000_000
 
-
-class StockUnavailable(Exception):
-    """The stock service is down or rate-limited: leave products unsearched and retry on the next cycle."""
-
-
-class StockKeyRejected(Exception):
-    """The API key is wrong: fall back to icons instead of retrying forever."""
-
-
-@dataclass
-class Candidate:
-    ref: str
-    preview_url: str
-    image_url: str
+class IconifyUnavailable(Exception):
+    """Iconify did not answer: leave the products unsearched and retry on the next cycle."""
 
 
 def sniff(data: bytes) -> str | None:
@@ -83,124 +51,65 @@ def icon_ref(name: str) -> str:
 
 def known_icon(ref: str) -> str:
     prefix, _, name = (ref or "").partition(":")
-    return name if prefix == ICON_SET and name in ICONS else ""
+    return name if prefix == ICON_SET and ICON_NAME.match(name) else ""
 
 
-def stock_id(ref: str) -> int | None:
-    prefix, _, value = (ref or "").partition(":")
-    return int(value) if prefix == PIXABAY and value.isdigit() else None
+def parse_collection(body) -> list[str]:
+    categories = body.get("categories") if isinstance(body, dict) else None
+    icons = (categories or {}).get(POOL_CATEGORY) or []
+    return [icon for icon in icons if isinstance(icon, str) and ICON_NAME.match(icon)]
 
 
-def parse_hits(body) -> list[Candidate]:
-    hits = body.get("hits") if isinstance(body, dict) else None
-    candidates = []
-    for hit in hits or []:
-        if not isinstance(hit, dict) or not str(hit.get("id", "")).isdigit():
-            continue
-        preview, image = str(hit.get("previewURL") or ""), str(hit.get("webformatURL") or "")
-        if preview.startswith("https://") and image.startswith("https://"):
-            candidates.append(Candidate(f"{PIXABAY}:{hit['id']}", preview, image))
-    return candidates
+def parse_search(body) -> list[str]:
+    found = []
+    for full in (body.get("icons") if isinstance(body, dict) else None) or []:
+        name = known_icon(str(full))
+        if name and name not in found:
+            found.append(name)
+    return found
 
 
-def fit(data: bytes, size: int) -> Image.Image:
-    """Scales the picture to fit a size×size square without cropping, centred on a transparent canvas."""
-    try:
-        with Image.open(io.BytesIO(data)) as source:
-            image = source.convert("RGBA")
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-        raise ValueError(f"не картинка: {exc}") from exc
-    scale = min(size / image.width, size / image.height)
-    image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.LANCZOS)
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    canvas.paste(image, ((size - image.width) // 2, (size - image.height) // 2), image)
-    return canvas
+class Iconify:
+    _pool: list[str] = []
+    _pool_at = 0.0
 
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self.client = client
 
-def card_webp(data: bytes) -> bytes:
-    output = io.BytesIO()
-    fit(data, CARD_SIZE).save(output, "WEBP", quality=85, method=6)
-    return output.getvalue()
-
-
-def preview_jpeg(data: bytes) -> bytes:
-    """Previews go to Gemini on white, since a transparent background reads as black."""
-    image = fit(data, PREVIEW_SIZE)
-    flat = Image.new("RGB", image.size, (255, 255, 255))
-    flat.paste(image, mask=image)
-    output = io.BytesIO()
-    flat.save(output, "JPEG", quality=80)
-    return output.getvalue()
-
-
-async def fetch_icon(client: httpx.AsyncClient, icon: str) -> bytes:
-    response = await client.get(ICON_URL.format(set=ICON_SET, name=icon))
-    response.raise_for_status()
-    data = response.content
-    if not data.lstrip().startswith(b"<svg") or len(data) > MAX_BYTES:
-        raise httpx.HTTPError(f"{icon}: ответ не похож на SVG")
-    return data
-
-
-def relayed(client: httpx.AsyncClient, url: str, params: dict | None = None) -> tuple[str, dict, dict]:
-    """Pixabay is unreachable from the server's region, so with the Vercel proxy configured the request goes through it."""
-    settings = get_settings()
-    proxy_url, token = getattr(settings, "gemini_proxy_url", ""), getattr(settings, "gemini_proxy_token", "")
-    params = dict(params or {})
-    if proxy_url and token and httpx.URL(url).host in PIXABAY_HOSTS:
-        # The API key travels in a header: the target address is written to logs, the key must not be.
-        headers = {"x-proxy-token": token}
-        if "key" in params:
-            headers["x-stock-key"] = str(params.pop("key"))
-        final = client.build_request("GET", url, params=params).url
-        return f"{proxy_url.rstrip('/')}/api/stock", {"url": str(final)}, headers
-    return url, params, {}
-
-
-async def download(client: httpx.AsyncClient, url: str) -> bytes:
-    target, params, headers = relayed(client, url)
-    if httpx.URL(url).host in PIXABAY_HOSTS:
-        await asyncio.sleep(PIXABAY_PAUSE)
-    response = await client.get(target, params=params, headers=headers)
-    if response.status_code == 429:
-        raise StockUnavailable("Pixabay: лимит запросов")
-    response.raise_for_status()
-    data = response.content
-    if len(data) > MAX_DOWNLOAD or sniff(data) is None:
-        raise httpx.HTTPError("ответ не похож на картинку")
-    return data
-
-
-class Pixabay:
-    def __init__(self, client: httpx.AsyncClient, key: str) -> None:
-        self.client, self.key = client, key
-
-    async def _get(self, params: dict) -> list[Candidate]:
-        await asyncio.sleep(PIXABAY_PAUSE)
+    async def _json(self, path: str, params: dict):
         try:
-            target, query, headers = relayed(self.client, PIXABAY_API, {"key": self.key, "safesearch": "true", **params})
-            response = await self.client.get(target, params=query, headers=headers)
+            response = await self.client.get(ICONIFY + path, params=params)
+            response.raise_for_status()
+            return response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise IconifyUnavailable(f"{path}: {type(exc).__name__}: {exc}"[:300]) from exc
+
+    async def pool(self) -> list[str]:
+        """The set's food and drink icons, offered to Gemini for every product; cached for a day."""
+        if not Iconify._pool or time.monotonic() - Iconify._pool_at > POOL_TTL_SECONDS:
+            icons = parse_collection(await self._json("/collection", {"prefix": ICON_SET}))
+            if not icons:
+                raise IconifyUnavailable("в наборе нет раздела с едой")
+            Iconify._pool, Iconify._pool_at = icons, time.monotonic()
+        return Iconify._pool
+
+    async def search(self, query: str) -> list[str]:
+        return parse_search(await self._json("/search", {"query": query, "prefixes": ICON_SET, "limit": SEARCH_LIMIT}))
+
+    async def svg(self, name: str) -> bytes | None:
+        """None when the set has no such icon; IconifyUnavailable when Iconify itself failed."""
+        try:
+            response = await self.client.get(ICON_URL.format(set=ICON_SET, name=name))
         except httpx.HTTPError as exc:
-            raise StockUnavailable(f"{type(exc).__name__}: {exc}") from exc
-        if response.status_code in (400, 401, 403) and "key" in response.text.lower():
-            raise StockKeyRejected(response.text[:200])
+            raise IconifyUnavailable(f"{name}: {type(exc).__name__}: {exc}"[:300]) from exc
+        if response.status_code == 404:
+            return None
         if response.status_code != 200:
-            raise StockUnavailable(f"HTTP {response.status_code}: {response.text[:200]}")
-        try:
-            return parse_hits(response.json())
-        except ValueError as exc:
-            raise StockUnavailable("некорректный JSON") from exc
-
-    async def search(self, query: str) -> list[Candidate]:
-        for image_type in PIXABAY_TYPES:
-            hits = await self._get({"q": query, "image_type": image_type, "lang": "en", "per_page": 10})
-            if hits:
-                return hits[:CANDIDATES]
-        return []
-
-    async def by_id(self, image_id: int) -> Candidate | None:
-        hits = await self._get({"id": image_id})
-        return hits[0] if hits else None
+            raise IconifyUnavailable(f"{name}: HTTP {response.status_code}")
+        data = response.content
+        if not data.lstrip().startswith(b"<svg") or len(data) > MAX_BYTES:
+            return None
+        return data
 
 
 class ImageFinder:
@@ -230,7 +139,7 @@ class ImageFinder:
                 await asyncio.wait_for(catalog.changed.wait(), wait)
 
     async def cycle(self) -> bool:
-        """Returns False when some products were left without a picture (Gemini or Pixabay was down) and a retry is due."""
+        """Returns False when some products were left without a picture (Gemini or Iconify was down) and a retry is due."""
         async with MainSessionLocal() as session:
             await catalog.sync(session)
             await session.commit()
@@ -249,121 +158,54 @@ class ImageFinder:
         return found >= len(due)
 
     async def search(self, products: list[tuple[int, str, str, str]]) -> int:
-        """Gives each (id, name, entry_type, saved ref) a cartoon picture; returns how many got one.
+        """Gives each (id, name, entry_type, saved ref) an icon from the set; returns how many got one.
 
-        A saved ref (from a backup) is downloaded again as is; otherwise Gemini writes stock queries, picks the
-        best drawn picture from previews, and the fixed icon set is the fallback.
+        A saved ref (from a backup) is downloaded again as is. Otherwise Gemini writes English words, the server
+        searches the set by them, and Gemini picks from the found icons plus the set's food and drink section.
         """
-        key = get_settings().pixabay_api_key.strip()
         found = 0
         async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
-            stock = Pixabay(client, key) if key else None
-            pending = []
-            for product in products:
-                restored = await self._restore(client, stock, product)
-                if restored is None:
-                    return found
-                if restored:
-                    found += 1
-                else:
-                    pending.append(product)
-            if not pending:
-                return found
+            iconify = Iconify(client)
             try:
-                plans = await gemini.plan_images([name for _, name, _, _ in pending], ICONS)
-            except gemini.GeminiError:
-                return found
-            fallback = list(pending)
-            if stock is not None:
-                try:
-                    chosen = await self._from_stock(client, stock, pending, plans)
-                except StockKeyRejected as exc:
-                    log_event("app", "error", "Картинки продуктов: Pixabay отклонил ключ", str(exc)[:300])
-                    chosen = set()
-                except (StockUnavailable, gemini.GeminiError) as exc:
-                    log_event("app", "warning", "Картинки продуктов: поиск недоступен, повторю позже", str(exc)[:300])
+                pending = []
+                for product_id, name, entry_type, ref in products:
+                    icon = known_icon(ref)
+                    data = await iconify.svg(icon) if icon else None
+                    if data is not None and await self.save(product_id, icon, data):
+                        found += 1
+                    elif data is None:
+                        pending.append((product_id, name, entry_type))
+                if not pending:
                     return found
-                found += len(chosen)
-                fallback = [product for product in pending if product[0] not in chosen]
-            for product_id, name, entry_type, ref in fallback:
-                plan = plans.get(name)
-                icon = (plan.icon if plan else "") or known_icon(ref) or FALLBACK.get(entry_type, FALLBACK["food"])
-                try:
-                    data = await fetch_icon(client, icon)
-                except httpx.HTTPError as exc:
-                    log_event("app", "warning", "Картинки продуктов: Iconify недоступен", f"{type(exc).__name__}: {exc}"[:300], {"Продукт": name})
-                    break
-                if await self.save(product_id, "icon", icon_ref(icon), data, "image/svg+xml"):
-                    found += 1
-                    log_event("app", "info", f"Картинка продукта: {name}", "", {"Иконка": icon})
+                pool = await iconify.pool()
+                queries = await gemini.plan_icon_queries([name for _, name, _ in pending])
+                offers = []
+                for _, name, _ in pending:
+                    hits: list[str] = []
+                    for query in queries.get(name, []):
+                        hits += [icon for icon in await iconify.search(query) if icon not in hits and icon not in pool]
+                    offers.append((name, hits[:FOUND_LIMIT]))
+                choices = await gemini.choose_icons(offers, pool)
+                for product_id, name, entry_type in pending:
+                    icon = choices.get(name) or FALLBACK.get(entry_type, FALLBACK["food"])
+                    data = await iconify.svg(icon)
+                    if data is None and icon not in FALLBACK.values():
+                        icon = FALLBACK.get(entry_type, FALLBACK["food"])
+                        data = await iconify.svg(icon)
+                    if data is not None and await self.save(product_id, icon, data):
+                        found += 1
+                        log_event("app", "info", f"Иконка продукта: {name}", "", {"Иконка": icon_ref(icon)})
+            except (IconifyUnavailable, gemini.GeminiError) as exc:
+                log_event("app", "warning", "Картинки продуктов: подбор недоступен, повторю позже", str(exc)[:300])
         return found
 
-    async def _restore(self, client: httpx.AsyncClient, stock: Pixabay | None, product: tuple[int, str, str, str]) -> bool | None:
-        """Re-downloads a picture chosen before; False — nothing to restore, None — stop the cycle and retry later."""
-        product_id, name, _, ref = product
-        image_id = stock_id(ref)
-        icon = known_icon(ref)
-        try:
-            if image_id is not None and stock is not None:
-                candidate = await stock.by_id(image_id)
-                if candidate is None:
-                    return False
-                data = card_webp(await download(client, candidate.image_url))
-                return await self.save(product_id, "web", candidate.ref, data, "image/webp")
-            if icon and stock is None:
-                return await self.save(product_id, "icon", ref, await fetch_icon(client, icon), "image/svg+xml")
-        except StockUnavailable as exc:
-            log_event("app", "warning", "Картинки продуктов: поиск недоступен, повторю позже", str(exc)[:300])
-            return None
-        except (StockKeyRejected, httpx.HTTPError, ValueError) as exc:
-            log_event("app", "warning", f"Картинки продуктов: не восстановилась «{name}»", f"{type(exc).__name__}: {exc}"[:300])
-        return False
-
-    async def _from_stock(
-        self, client: httpx.AsyncClient, stock: Pixabay, products: list[tuple[int, str, str, str]], plans: dict[str, gemini.ImagePlan]
-    ) -> set[int]:
-        offers: list[tuple[int, str, list[Candidate], list[tuple[str, bytes]]]] = []
-        for product_id, name, _, _ in products:
-            plan = plans.get(name)
-            candidates: list[Candidate] = []
-            for query in plan.queries if plan else []:
-                candidates = await stock.search(query)
-                if candidates:
-                    break
-            shown, previews = [], []
-            for candidate in candidates:
-                try:
-                    previews.append(("image/jpeg", preview_jpeg(await download(client, candidate.preview_url))))
-                    shown.append(candidate)
-                except (httpx.HTTPError, ValueError):
-                    continue
-            if shown:
-                offers.append((product_id, name, shown, previews))
-        chosen: set[int] = set()
-        for start in range(0, len(offers), CHOOSE_BATCH):
-            batch = offers[start : start + CHOOSE_BATCH]
-            picks = await gemini.choose_images([(name, previews) for _, name, _, previews in batch])
-            for product_id, name, shown, _ in batch:
-                if name not in picks:
-                    continue
-                candidate = shown[picks[name]]
-                try:
-                    data = card_webp(await download(client, candidate.image_url))
-                except (httpx.HTTPError, ValueError) as exc:
-                    log_event("app", "warning", f"Картинки продуктов: не скачалась «{name}»", f"{type(exc).__name__}: {exc}"[:300])
-                    continue
-                if await self.save(product_id, "web", candidate.ref, data, "image/webp"):
-                    chosen.add(product_id)
-                    log_event("app", "info", f"Картинка продукта: {name}", "", {"Pixabay": candidate.ref})
-        return chosen
-
-    async def save(self, product_id: int, source: str, ref: str, data: bytes, mime_type: str) -> bool:
+    async def save(self, product_id: int, icon: str, data: bytes) -> bool:
         async with MainSessionLocal() as session:
             product = await session.get(Product, product_id)
             if product is None or product.image_source in ("user", "removed"):
                 return False
-            product.image, product.image_type, product.image_source = data, mime_type, source
-            product.image_ref = ref
+            product.image, product.image_type, product.image_source = data, "image/svg+xml", "icon"
+            product.image_ref = icon_ref(icon)
             product.image_checked_at = now_tz()
             await session.commit()
         return True

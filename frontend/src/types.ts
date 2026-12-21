@@ -114,7 +114,7 @@ export type Product = {
   name: string;
   entry_type: EntryType;
   aliases: string[];
-  image_source: "" | "icon" | "web" | "user" | "removed";
+  image_source: "" | "icon" | "user" | "removed";
   image_ref: string;
   uses: number;
   last_date: string | null;

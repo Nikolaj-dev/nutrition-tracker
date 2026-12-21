@@ -110,15 +110,12 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
   const photoNote =
     product?.image_source === "user"
       ? "Ваше фото"
-      : product?.image_source === "web"
-        ? "Картинку с Pixabay выбрал Gemini"
-        : product?.image_source === "icon"
-          ? "Иллюстрация подобрана Gemini"
-          : product?.image_source === "removed"
-            ? "Картинка убрана"
-            : "Картинка подбирается…";
-  const pixabayId = product?.image_source === "web" ? /^pixabay:(\d+)$/.exec(product.image_ref)?.[1] : undefined;
-  const hasPhoto = product?.image_source === "icon" || product?.image_source === "web" || product?.image_source === "user";
+      : product?.image_source === "icon"
+        ? "Иконку Noto Emoji подобрал Gemini"
+        : product?.image_source === "removed"
+          ? "Картинка убрана"
+          : "Картинка подбирается…";
+  const hasPhoto = product?.image_source === "icon" || product?.image_source === "user";
 
   return (
     <Sheet title="Продукт" onClose={onClose}>
@@ -131,14 +128,6 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
           </div>
           <div className="item-meta subtle">
             {photoNote}
-            {pixabayId && (
-              <>
-                {" · "}
-                <a href={`https://pixabay.com/images/id-${pixabayId}/`} target="_blank" rel="noreferrer">
-                  источник
-                </a>
-              </>
-            )}
           </div>
           {product && product.aliases.length > 0 && <div className="item-meta subtle">Также: {product.aliases.join(", ")}</div>}
         </div>

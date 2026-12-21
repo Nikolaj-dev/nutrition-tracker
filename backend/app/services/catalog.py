@@ -12,9 +12,9 @@ from app.db.models import NutritionEntry, Preset, Product
 
 CATALOG_LIMIT = 200
 # image_source: "" not searched yet or nothing found, "removed" the user took the photo away and it must not come back.
-# "icon" — Fluent Emoji illustration, "web" — drawn picture from Pixabay (image_ref "pixabay:<id>"), "user" — own photo.
-PHOTO_SOURCES = ("icon", "web", "user")
-AUTO_SOURCES = ("icon", "web")
+# "icon" — emoji icon from Iconify (image_ref "noto:<name>"), "user" — own photo.
+PHOTO_SOURCES = ("icon", "user")
+AUTO_SOURCES = ("icon",)
 
 # Set whenever a product appears, so the photo finder wakes up without polling.
 changed = asyncio.Event()
