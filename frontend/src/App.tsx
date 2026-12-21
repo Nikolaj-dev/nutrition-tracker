@@ -17,6 +17,13 @@ const UNDO_MS = 5000;
 
 type Prefs = { chartRange: 7 | 30; weightMode: "cal" | "dyn" };
 
+const TABS: readonly Tab[] = ["journal", "chat", "presets", "analytics", "weight", "settings"];
+
+function tabFromUrl(): Tab {
+  const hash = window.location.hash.slice(1) as Tab;
+  return TABS.includes(hash) ? hash : "journal";
+}
+
 function loadPrefs(): Prefs {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
@@ -68,7 +75,7 @@ type Snack = { message: string; undo: () => void };
 type PendingDelete = { commit: () => Promise<void>; timer: number };
 
 function Tracker({ logout }: { logout: (() => void) | null }) {
-  const [tab, setTab] = useState<Tab>("journal");
+  const [tab, setTab] = useState<Tab>(tabFromUrl);
   const [date, setDate] = useState(todayKey);
   const [calMonth, setCalMonth] = useState(() => todayKey().slice(0, 7));
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
@@ -85,6 +92,11 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
   useEffect(() => {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   }, [prefs]);
+
+  useEffect(() => {
+    // replaceState keeps history.state, which overlays rely on for the back gesture.
+    if (window.location.hash !== `#${tab}`) window.history.replaceState(window.history.state, "", `#${tab}`);
+  }, [tab]);
 
   function toast(message: string) {
     setToastText(message);
