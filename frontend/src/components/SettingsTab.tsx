@@ -99,7 +99,7 @@ function driveHealth(status: SyncStatus | null): { health: Health; text: string 
 
 type Props = Shared & { focus: SettingsSection | null };
 
-export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
+export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props) {
   const [open, setOpen] = useState<Set<SettingsSection>>(() => new Set(focus ? [focus] : []));
   const [text, setText] = useState("");
   const [busy, setBusy] = useState("");
@@ -321,6 +321,16 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
       </div>
 
       <div className="group-title">Питание</div>
+      <button type="button" className="panel panel-link" onClick={() => goTo("chat")}>
+        <span className="panel-head">
+          <span className="panel-ico">💬</span>
+          <span className="panel-text">
+            <span className="panel-title">Чат с Gemini</span>
+            <span className="panel-hint">записать еду текстом или по фото — то же умеет Telegram-бот</span>
+          </span>
+          <span className="acc-chevron side"><Icon name="chevron" size={16} /></span>
+        </span>
+      </button>
       <Panel id="goals" icon="🎯" title="Цели и нормы" hint={goalSummary} open={open.has("goals")} onToggle={() => toggle("goals")}>
         {reportFor("goals")}
         {GOAL_GROUPS.map((group) => (

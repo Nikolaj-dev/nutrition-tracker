@@ -58,7 +58,18 @@ async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depe
     text = " ".join(body.text.split())
     if not text and body.image is None:
         raise HTTPException(status_code=422, detail="Напишите сообщение или приложите фото")
-    day = body.date or today_in_zone()
+    image = gemini.ChatImage(body.image.mime_type, body.image.data) if body.image else None
+    try:
+        user, bot = await run_chat(session, text, image, body.date or today_in_zone())
+    except gemini.GeminiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if bot.items:
+        await mirror_of(request).push_dates([bot.consumed_date])
+    return {"messages": [message_payload(user), message_payload(bot)], "added": len(bot.items)}
+
+
+async def run_chat(session: AsyncSession, text: str, image: gemini.ChatImage | None, day: Date) -> tuple[ChatMessage, ChatMessage]:
+    """One chat turn shared by the web chat and the Telegram bot: Gemini parses the message, entries are saved, both messages stored."""
     now = now_tz()
     fallback_time = now if day == now.date() else datetime.combine(day, time(12, 0), tzinfo=ZONE)
 
@@ -67,17 +78,13 @@ async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depe
     dashboard = await build_dashboard(session, day)
     eaten = {"calories": dashboard["eaten_calories"], "protein": dashboard["protein"], "fat": dashboard["fat"], "carbs": dashboard["carbs"]}
     note = gemini.context_note(day, now, dashboard["targets"], eaten)
-    image = gemini.ChatImage(body.image.mime_type, body.image.data) if body.image else None
     references = [
         gemini.Reference(row.name, row.grams_est, row.calories, row.calories_dev, row.protein, row.fat, row.carbs, row.fiber, row.water_ml)
         for row in await all_presets(session)
         if row.grams_est > 0
     ]
 
-    try:
-        analysis = await gemini.analyze(text, image, history, note, day, fallback_time, references, await catalog.names(session))
-    except gemini.GeminiError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    analysis = await gemini.analyze(text, image, history, note, day, fallback_time, references, await catalog.names(session))
 
     items = []
     for entry, source in zip(analysis.entries, analysis.sources):
@@ -88,9 +95,7 @@ async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depe
     bot = ChatMessage(role="bot", text=analysis.reply, has_photo=False, consumed_date=day, items=items, created_at=now_tz())
     session.add_all([user, bot])
     await session.commit()
-    if items:
-        await mirror_of(request).push_dates([day])
-    return {"messages": [message_payload(user), message_payload(bot)], "added": len(items)}
+    return user, bot
 
 
 @router.delete("/chat", status_code=204)

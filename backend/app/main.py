@@ -23,6 +23,7 @@ from app.services.dev_seed import ensure_dev_data
 from app.services.gdrive import DriveBackup
 from app.services.mirror import MirrorService
 from app.services.repository import count_entries, ensure_settings
+from app.services.telegram import TelegramBot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ DEV_HEADER = "x-dev-mode"
 
 drive_backup = DriveBackup()
 mirror_service = MirrorService(drive_backup)
+telegram_bot = TelegramBot(mirror_service)
 db_log_handler = applog.DatabaseLogHandler()
 
 
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI):
     logger.info("google drive backup %s", "enabled" if drive_backup.enabled else "disabled (no token or folder id)")
     await prepare_storage()
     product_images.finder.start()
+    telegram_bot.start()
     settings = get_settings()
     scheduler = AsyncIOScheduler(timezone=ZONE)
     scheduler.add_job(
@@ -95,6 +98,7 @@ async def lifespan(app: FastAPI):
             "Google Drive": "включён" if drive_backup.enabled else "не настроен",
             "Gemini": ("через прокси" if settings.gemini_proxy_url else "напрямую") if gemini.configured() else "не настроен",
             "Модель": settings.gemini_model,
+            "Telegram-бот": "включён" if telegram_bot.enabled else "не настроен",
             "Бэкап, часы": cron_hours(settings.sync_interval_hours),
         },
     )
@@ -104,6 +108,7 @@ async def lifespan(app: FastAPI):
         applog.log_event("app", "info", "Сервер остановлен")
         scheduler.shutdown(wait=False)
         await product_images.finder.stop()
+        await telegram_bot.stop()
         await drive_backup.stop()
         logging.getLogger().removeHandler(db_log_handler)
         await applog.writer.stop()

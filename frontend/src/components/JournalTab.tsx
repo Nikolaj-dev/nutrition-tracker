@@ -378,9 +378,6 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
         <button type="button" className="btn-outline" onClick={() => setSheet({ kind: "manual" })}>
           <Icon name="plus" size={16} /> Вручную
         </button>
-        <button type="button" className="icon-btn bordered" aria-label="Чат с Gemini" title="Чат с Gemini" onClick={() => goTo("chat")}>
-          <Icon name="chat" size={18} />
-        </button>
         <button type="button" className="icon-btn bordered" aria-label="Импорт JSON" title="Импорт JSON" onClick={() => openSettings("import")}>
           <Icon name="json" size={18} />
         </button>

@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # Google Drive backups use a user OAuth token: a service account has no storage quota in a personal Drive.
     google_token_path: str = "./secrets/token.json"
     gdrive_backups_folder_id: str = ""
+    # Telegram is blocked in the server's region: the bot talks to it through the same Vercel proxy as Gemini.
+    telegram_bot_token: str = ""
+    telegram_allowed_users: str = ""
 
 
 @lru_cache
