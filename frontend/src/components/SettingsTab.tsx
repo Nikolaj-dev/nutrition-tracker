@@ -363,6 +363,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
         </button>
       </div>
 
+      <div className="group-title">Состояние</div>
       <Panel id="services" icon="📡" title="Внешние сервисы" hint={servicesHint(services, checking)} open={open.has("services")} onToggle={() => toggle("services")}>
         <ServiceList services={services} checking={checking} onCheck={() => void checkServices()} />
       </Panel>
