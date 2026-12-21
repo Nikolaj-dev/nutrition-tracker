@@ -399,6 +399,18 @@ async def sync_inbox(request: Request):
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
+WIPE_CONFIRM = "удалить данные о питании"
+
+
+@router.post("/sync/wipe-nutrition")
+async def wipe_nutrition(body: dict, request: Request):
+    """Irreversible: food, water, presets, chat and products go away everywhere, backups included."""
+    if body.get("confirm") != WIPE_CONFIRM:
+        raise HTTPException(status_code=400, detail=f"Нужно подтверждение: confirm = «{WIPE_CONFIRM}»")
+    result = await mirror_of(request).wipe_nutrition()
+    return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
+
+
 @router.post("/sync/restore-drive")
 async def restore_drive(request: Request):
     result = await mirror_of(request).restore_from_drive()

@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.timeutil import month_cluster, now_tz, week_cluster
 from app.db.backup import BackupDocument, BackupSessionLocal, DailyMirror
-from app.db.models import NutritionEntry, Preset, Product, UserSettings, WaterLog, WeightLog
+from app.db.models import ChatMessage, NutritionEntry, Preset, Product, UserSettings, WaterLog, WeightLog
 from app.db.session import SessionLocal, dev_mode
 from app.schemas.nutrition import EntryIn, PresetCreate
 from app.services import catalog
@@ -52,6 +52,7 @@ SYNC_TITLES = {
     "backup_push": "Обновление зеркала",
     "disaster_restore": "Восстановление из резервной базы",
     "drive_restore": "Восстановление с Google Drive",
+    "nutrition_wipe": "Очистка данных о питании",
 }
 
 
@@ -294,6 +295,35 @@ class MirrorService:
         if not days and not documents:
             return MirrorResult("error", 0, "Резервная база пуста — текущие данные не тронуты")
         return await self._apply_restore(days, documents)
+
+    async def wipe_nutrition(self) -> MirrorResult:
+        """Deletes food, drinks, water, presets, chat and the product catalogue; weight and settings stay.
+
+        Every day known to the main DB, the backup DB or Drive is pushed again, so backups keep only the weight.
+        """
+        if dev_mode.get():
+            return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
+        async with self.lock:
+            try:
+                async with SessionLocal() as session:
+                    days = await dates_with_data(session)
+                async with BackupSessionLocal() as backup:
+                    days.update(await backup.scalars(select(DailyMirror.day)))
+                if self.drive is not None and self.drive.enabled:
+                    drive_days, _ = await self.drive.client.fetch_all()
+                    days.update(drive_days)
+            except Exception as exc:
+                return MirrorResult("error", 0, clip(f"Ничего не удалено: не удалось собрать дни бэкапов: {exc}"))
+            async with SessionLocal() as session:
+                entries = await session.scalar(select(func.count()).select_from(NutritionEntry))
+                for model in (NutritionEntry, WaterLog, Preset, ChatMessage, Product):
+                    await session.execute(delete(model))
+                await session.commit()
+            result = await self._push_unlocked(sorted(days), photos=True)
+        details = f"Удалено записей: {entries}. Бэкапы пересобраны по дням: {len(days)}. {result.details}"
+        status = result.status
+        await self._log("nutrition_wipe", status, int(entries or 0), details)
+        return MirrorResult(status, int(entries or 0), details, sorted(days), result.backup_status, result.backup_details)
 
     async def _apply_restore(self, days: list[dict], documents: dict) -> MirrorResult:
         entry_count = 0
