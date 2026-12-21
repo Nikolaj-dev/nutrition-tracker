@@ -146,10 +146,15 @@ def relayed(client: httpx.AsyncClient, url: str, params: dict | None = None) -> 
     """Pixabay is unreachable from the server's region, so with the Vercel proxy configured the request goes through it."""
     settings = get_settings()
     proxy_url, token = getattr(settings, "gemini_proxy_url", ""), getattr(settings, "gemini_proxy_token", "")
-    final = client.build_request("GET", url, params=params).url
-    if proxy_url and token and final.host in PIXABAY_HOSTS:
-        return f"{proxy_url.rstrip('/')}/api/stock", {"url": str(final)}, {"x-proxy-token": token}
-    return url, params or {}, {}
+    params = dict(params or {})
+    if proxy_url and token and httpx.URL(url).host in PIXABAY_HOSTS:
+        # The API key travels in a header: the target address is written to logs, the key must not be.
+        headers = {"x-proxy-token": token}
+        if "key" in params:
+            headers["x-stock-key"] = str(params.pop("key"))
+        final = client.build_request("GET", url, params=params).url
+        return f"{proxy_url.rstrip('/')}/api/stock", {"url": str(final)}, headers
+    return url, params, {}
 
 
 async def download(client: httpx.AsyncClient, url: str) -> bytes:

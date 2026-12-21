@@ -28,6 +28,11 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "host is not allowed" });
   }
 
+  const stockKey = req.headers["x-stock-key"];
+  if (typeof stockKey === "string" && stockKey && target.hostname === "pixabay.com" && target.pathname === "/api/") {
+    target.searchParams.set("key", stockKey);
+  }
+
   res.setHeader("cache-control", "no-store");
   let upstream;
   try {
