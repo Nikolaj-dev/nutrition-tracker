@@ -49,7 +49,7 @@ const GOAL_GROUPS: { title: string; fields: GoalField[] }[] = [
   },
 ];
 type Report = { section: SettingsSection; ok: boolean; text: string };
-type Restore = "backup" | "drive";
+type Restore = "backup" | "drive" | "file";
 type Health = "ok" | "warn" | "error" | "off";
 
 const RESTORE_TEXT: Record<Restore, { title: string; text: string }> = {
@@ -60,6 +60,10 @@ const RESTORE_TEXT: Record<Restore, { title: string; text: string }> = {
   drive: {
     title: "Восстановить с Google Drive?",
     text: "Текущие записи, вода и вес будут удалены и собраны заново из файлов в папке бэкапов на Google Drive. Пресеты и цели тоже возьмутся оттуда, а резервная база обновится под восстановленные данные.",
+  },
+  file: {
+    title: "Восстановить из файла?",
+    text: "Текущие записи, вода и вес будут заменены данными из файла полной копии. Пресеты, цели, каталог продуктов и фото тоже возьмутся из него. После этого резервная база и Google Drive обновятся под восстановленные данные.",
   },
 };
 
@@ -97,7 +101,9 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   const [net, setNet] = useState<NetworkState | null>(null);
   const [services, setServices] = useState<ServiceCheck[] | null>(null);
   const [checking, setChecking] = useState(false);
+  const [restoreText, setRestoreText] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const restoreInput = useRef<HTMLInputElement>(null);
   const devMode = isDevMode();
 
   async function loadSystem() {
@@ -238,8 +244,40 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  async function downloadFull() {
+    setBusy("export");
+    try {
+      const document_ = await api.exportFull();
+      const blob = new Blob([JSON.stringify(document_, null, 1)], { type: "application/json" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `anemobook-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+      toast("Полная копия скачана");
+    } catch (reason) {
+      setReport({ section: "backup", ok: false, text: messageOf(reason, "Не удалось скачать копию") });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function pickRestoreFile(files: FileList | null) {
+    const file = files?.[0];
+    if (restoreInput.current) restoreInput.current.value = "";
+    if (!file) return;
+    setRestoreText(await file.text());
+    setConfirmRestore("file");
+  }
+
   function runRestore(source: Restore) {
     setConfirmRestore(null);
+    if (source === "file") {
+      const body = restoreText;
+      setRestoreText("");
+      void runAction("restore-file", () => api.restoreFile(body), "История восстановлена из файла", "Восстановление не выполнено");
+      return;
+    }
     if (source === "drive") void runAction("restore-drive", api.restoreDrive, "История восстановлена с Google Drive", "Восстановление не выполнено");
     else void runAction("restore", api.restoreAll, "История восстановлена", "Восстановление не выполнено");
   }
@@ -420,6 +458,24 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
           <button type="button" className="btn-sm danger" disabled={busy !== "" || devMode || !status?.drive.enabled} onClick={() => setConfirmRestore("drive")}>
             {busy === "restore-drive" ? "Читаю Drive…" : "С Google Drive"}
           </button>
+          <button type="button" className="btn-sm danger" disabled={busy !== "" || devMode} onClick={() => restoreInput.current?.click()}>
+            {busy === "restore-file" ? "Восстанавливаю…" : "Из файла"}
+          </button>
+          <input
+            ref={restoreInput}
+            type="file"
+            accept=".json,.txt,application/json,text/plain"
+            style={{ display: "none" }}
+            onChange={(event) => void pickRestoreFile(event.target.files)}
+          />
+        </div>
+
+        <div className="sub-title">Полная копия одним файлом</div>
+        <button type="button" className="btn-outline wide" disabled={busy !== ""} onClick={() => void downloadFull()}>
+          {busy === "export" ? "Собираю…" : "Скачать всю базу (JSON)"}
+        </button>
+        <div className="item-meta center">
+          Все дни (записи, вода, вес), цели, пресеты, каталог продуктов и свои фото. Этот файл можно вернуть кнопкой «Из файла».
         </div>
 
         <button type="button" className="fold-row" onClick={() => setShowLog(!showLog)} aria-expanded={showLog}>
@@ -581,7 +637,16 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
             <h3 className="section-title">{RESTORE_TEXT[confirmRestore].title}</h3>
             <p className="modal-text">{RESTORE_TEXT[confirmRestore].text}</p>
             <div className="modal-actions">
-              <button type="button" className="btn-outline wide" onClick={() => setConfirmRestore(null)}>Отмена</button>
+              <button
+                type="button"
+                className="btn-outline wide"
+                onClick={() => {
+                  setConfirmRestore(null);
+                  setRestoreText("");
+                }}
+              >
+                Отмена
+              </button>
               <button type="button" className="btn-sm wide danger" onClick={() => runRestore(confirmRestore)}>Восстановить</button>
             </div>
           </div>

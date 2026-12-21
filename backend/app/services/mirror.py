@@ -45,6 +45,9 @@ class MirrorResult:
 
 
 DEV_BACKUP_SKIPPED = "Dev-режим: резервная база не используется."
+FULL_FORMAT = "anemobook-full-backup"
+FULL_VERSION = 1
+FULL_DOCUMENTS = ("settings", "presets", "products", "photos")
 SYNC_TITLES = {
     "json_import": "Импорт JSON",
     "manual_backup": "Ручной бэкап",
@@ -53,6 +56,7 @@ SYNC_TITLES = {
     "disaster_restore": "Восстановление из резервной базы",
     "drive_restore": "Восстановление с Google Drive",
     "nutrition_wipe": "Очистка данных о питании",
+    "file_restore": "Восстановление из файла",
 }
 
 
@@ -221,25 +225,8 @@ class MirrorService:
         if dev_mode.get():
             return MirrorResult("success", 0, DEV_BACKUP_SKIPPED, days, "success", DEV_BACKUP_SKIPPED)
         try:
-            async with SessionLocal() as session:
-                settings = await ensure_settings(session)
-                payloads: dict[date, dict | None] = {}
-                generated = now_tz()
-                for day in days:
-                    rows = await entries_for_date(session, day)
-                    water = await water_extra(session, day)
-                    weight = await weight_on(session, day)
-                    if not rows and not water and weight is None:
-                        payloads[day] = None
-                        continue
-                    payloads[day] = build_daily_backup(day, rows, settings, generated, water, weight)
-                documents = {
-                    "settings": settings_document(settings),
-                    "presets": [preset_document(preset) for preset in await all_presets(session)],
-                    "products": catalog.products_document(list(await session.scalars(select(Product)))),
-                }
-                if photos:
-                    documents["photos"] = await catalog.photos_document(session)
+            generated = now_tz()
+            payloads, documents = await collect(days, generated, photos)
             if self.drive is not None and to_drive:
                 self.drive.enqueue(payloads, documents)
             async with BackupSessionLocal() as backup:
@@ -295,6 +282,40 @@ class MirrorService:
         if not days and not documents:
             return MirrorResult("error", 0, "Резервная база пуста — текущие данные не тронуты")
         return await self._apply_restore(days, documents)
+
+    async def export_full(self) -> dict:
+        """The whole database in one document: every day as its backup mirror, plus settings, presets, products and photos."""
+        generated = now_tz()
+        async with self.lock:
+            async with SessionLocal() as session:
+                days = sorted(await dates_with_data(session))
+            payloads, documents = await collect(days, generated, photos=True)
+        return {
+            "format": FULL_FORMAT,
+            "version": FULL_VERSION,
+            "generated_at": generated.isoformat(timespec="seconds"),
+            "days": [payload for payload in payloads.values() if payload is not None],
+            **documents,
+        }
+
+    async def restore_from_file(self, document) -> MirrorResult:
+        """Replaces entries, water, weight (and presets, settings, products when present) with the file; backups follow."""
+        if dev_mode.get():
+            return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
+        try:
+            days, documents = parse_full_backup(document)
+        except ValueError as exc:
+            return MirrorResult("error", 0, clip(f"Файл не принят, данные не тронуты: {exc}"))
+        if not days and not documents:
+            return MirrorResult("error", 0, "Файл пустой — текущие данные не тронуты")
+        async with self.lock:
+            result = await self._apply_restore(days, documents)
+            if result.status == "success":
+                backup = await self._push_all_unlocked(to_drive=True)
+                if backup.status != "success":
+                    result.details += f" Бэкапы не обновлены: {backup.details}"
+        await self._log("file_restore", result.status, result.items_processed, result.details)
+        return result
 
     async def wipe_nutrition(self) -> MirrorResult:
         """Deletes food, drinks, water, presets, chat and the product catalogue; weight and settings stay.
@@ -357,6 +378,48 @@ class MirrorService:
         catalog.changed.set()
         details = f"Восстановлено записей: {entry_count}, дней: {len(days)}."
         return MirrorResult("success", entry_count, details, [day["date"] for day in days])
+
+
+async def collect(days: list[date], generated: datetime, photos: bool) -> tuple[dict[date, dict | None], dict]:
+    """Day mirrors (None for a day with nothing left) and the shared documents, as they go to the backups."""
+    async with SessionLocal() as session:
+        settings = await ensure_settings(session)
+        payloads: dict[date, dict | None] = {}
+        for day in days:
+            rows = await entries_for_date(session, day)
+            water = await water_extra(session, day)
+            weight = await weight_on(session, day)
+            if not rows and not water and weight is None:
+                payloads[day] = None
+                continue
+            payloads[day] = build_daily_backup(day, rows, settings, generated, water, weight)
+        documents = {
+            "settings": settings_document(settings),
+            "presets": [preset_document(preset) for preset in await all_presets(session)],
+            "products": catalog.products_document(list(await session.scalars(select(Product)))),
+        }
+        if photos:
+            documents["photos"] = await catalog.photos_document(session)
+    return payloads, documents
+
+
+def parse_full_backup(document) -> tuple[list[dict], dict]:
+    """(days, documents) from a whole-database file; ValueError when it is not one."""
+    if not isinstance(document, dict) or document.get("format") != FULL_FORMAT:
+        raise ValueError(f"Это не файл полной копии AnemoBook (нужно поле format = «{FULL_FORMAT}»)")
+    raw_days = document.get("days")
+    if not isinstance(raw_days, list):
+        raise ValueError("В файле нет массива days")
+    days = []
+    for payload in raw_days:
+        try:
+            day = date.fromisoformat(str((payload or {}).get("date")))
+        except (AttributeError, ValueError) as exc:
+            raise ValueError("У дня в файле нет корректной даты (date)") from exc
+        days.append(parse_mirror(day, payload))
+    days.sort(key=lambda item: item["date"])
+    documents = {key: document[key] for key in FULL_DOCUMENTS if key in document}
+    return days, documents
 
 
 def parse_mirror(day: date, payload: dict) -> dict:

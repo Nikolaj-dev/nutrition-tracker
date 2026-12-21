@@ -1,8 +1,10 @@
+import json
 import re
 from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +40,7 @@ router = APIRouter()
 
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
+MAX_RESTORE_BYTES = 32 * 1024 * 1024
 IMPORT_TYPES = ["json_import"]
 BACKUP_TYPES = ["manual_backup", "scheduled_backup", "backup_push"]
 
@@ -396,6 +399,26 @@ async def restore_all(request: Request):
 @router.post("/sync/inbox")
 async def sync_inbox(request: Request):
     result = await mirror_of(request).import_inbox()
+    return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
+
+
+@router.get("/sync/export")
+async def export_full(request: Request):
+    document = await mirror_of(request).export_full()
+    name = f"anemobook-{today_in_zone().isoformat()}.json"
+    return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post("/sync/restore-file")
+async def restore_file(request: Request):
+    data = await request.body()
+    if len(data) > MAX_RESTORE_BYTES:
+        raise HTTPException(status_code=400, detail=f"Файл больше {MAX_RESTORE_BYTES // (1024 * 1024)} МБ")
+    try:
+        document = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Файл не прочитан как JSON в UTF-8 — данные не тронуты") from exc
+    result = await mirror_of(request).restore_from_file(document)
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 

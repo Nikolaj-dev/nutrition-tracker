@@ -139,6 +139,8 @@ export function syncTypeLabel(syncType: string): string {
     backup_push: "Обновление зеркала",
     disaster_restore: "Восстановление из резервной базы",
     drive_restore: "Восстановление с Google Drive",
+    file_restore: "Восстановление из файла",
+    nutrition_wipe: "Очистка данных о питании",
   };
   return labels[syncType] ?? syncType;
 }
