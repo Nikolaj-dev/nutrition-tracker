@@ -108,6 +108,12 @@ class DriveClient:
             return response
         raise DriveError("Drive отклонил токен")
 
+    async def ping(self, timeout: httpx.Timeout) -> str:
+        """Reads the backups folder's name: proves the network path, the token and access to the folder."""
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await self._call(client, "GET", f"{API}/{self.root_id}", params={"fields": "name"})
+        return str(response.json().get("name") or "")
+
     async def _find(self, client: httpx.AsyncClient, parent: str, name: str, folder: bool) -> str | None:
         kind = f"mimeType = '{FOLDER}'" if folder else f"mimeType != '{FOLDER}'"
         query = f"'{parent}' in parents and name = '{name}' and {kind} and trashed = false"

@@ -14,11 +14,12 @@ from app.api.chat import router as chat_router
 from app.api.logs import router as logs_router
 from app.api.products import router as products_router
 from app.api.router import router
+from app.api.system import router as system_router
 from app.core.config import get_settings
 from app.core.timeutil import ZONE, cron_hours
 from app.db.backup import backup_engine, init_backup_schema
 from app.db.session import SessionLocal, dev_engine, dev_mode, engine
-from app.services import applog, gemini, product_images
+from app.services import applog, gemini, network, product_images
 from app.services.dev_seed import ensure_dev_data
 from app.services.gdrive import DriveBackup
 from app.services.mirror import MirrorService
@@ -26,6 +27,8 @@ from app.services.repository import count_entries, ensure_settings
 from app.services.telegram import TelegramBot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+# httpx logs full request URLs at INFO, and a direct Telegram URL contains the bot token.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 DEV_HEADER = "x-dev-mode"
@@ -58,6 +61,8 @@ async def prepare_storage() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.mirror = mirror_service
+    app.state.telegram = telegram_bot
+    app.state.drive = drive_backup
     applog.writer.start()
     logging.getLogger().addHandler(db_log_handler)
     if not auth_enabled():
@@ -65,6 +70,10 @@ async def lifespan(app: FastAPI):
     drive_backup.start()
     logger.info("google drive backup %s", "enabled" if drive_backup.enabled else "disabled (no token or folder id)")
     await prepare_storage()
+    try:
+        await network.load()
+    except Exception as exc:
+        applog.log_event("app", "error", "Не прочитал режим прокси, беру значение по умолчанию", str(exc)[:300], applog.error_details(exc))
     product_images.finder.start()
     telegram_bot.start()
     settings = get_settings()
@@ -96,7 +105,8 @@ async def lifespan(app: FastAPI):
         details={
             "Вход по паролю": "включён" if auth_enabled() else "выключен",
             "Google Drive": "включён" if drive_backup.enabled else "не настроен",
-            "Gemini": ("через прокси" if settings.gemini_proxy_url else "напрямую") if gemini.configured() else "не настроен",
+            "Режим прокси": "включён" if network.proxy_wanted() else "выключен",
+            "Gemini": ("через прокси" if network.use_proxy() else "напрямую") if gemini.configured() else "не настроен",
             "Модель": settings.gemini_model,
             "Telegram-бот": "включён" if telegram_bot.enabled else "не настроен",
             "Бэкап, часы": cron_hours(settings.sync_interval_hours),
@@ -164,3 +174,4 @@ app.include_router(router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
 app.include_router(logs_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
+app.include_router(system_router, prefix="/api")

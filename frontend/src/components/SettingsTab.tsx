@@ -3,9 +3,10 @@ import type { Shared } from "../App";
 import { api, isDevMode, messageOf, setDevMode } from "../api";
 import { formatStamp, ru, syncTypeLabel } from "../format";
 import { GEM_INSTRUCTION } from "../gemInstruction";
-import type { Settings, SettingsSection, SyncAction, SyncStatus } from "../types";
+import type { NetworkState, Settings, SettingsSection, SyncAction, SyncStatus } from "../types";
 import { Icon } from "./Icons";
 import { LogsScreen } from "./LogsScreen";
+import { NetworkSettings, networkHint } from "./NetworkSettings";
 
 const SAMPLE = `{
   "id": "2026-12-17_09-15-00_1",
@@ -113,6 +114,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   const [confirmRestore, setConfirmRestore] = useState<Restore | null>(null);
   const [showLogs, setShowLogs] = useState(false);
   const [logErrors, setLogErrors] = useState(0);
+  const [net, setNet] = useState<NetworkState | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const devMode = isDevMode();
 
@@ -134,6 +136,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
 
   useEffect(() => {
     void loadSystem(true);
+    api.network().then(setNet, () => undefined);
   }, []);
 
   useEffect(() => {
@@ -504,6 +507,9 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
       </Panel>
 
       <div className="group-title">Приложение</div>
+      <Panel id="network" icon="🌐" title="Сеть и внешние сервисы" hint={networkHint(net)} open={open.has("network")} onToggle={() => toggle("network")}>
+        <NetworkSettings net={net} setNet={setNet} toast={toast} />
+      </Panel>
       <button type="button" className="panel panel-link" onClick={() => setShowLogs(true)}>
         <span className="panel-head">
           <span className="panel-ico">📜</span>

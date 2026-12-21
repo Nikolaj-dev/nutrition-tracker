@@ -1,8 +1,13 @@
 export type EntryType = "food" | "drink";
 export type Tab = "journal" | "chat" | "presets" | "analytics" | "weight" | "settings";
-export type SettingsSection = "goals" | "import" | "inbox" | "backup" | "account" | "dev";
+export type SettingsSection = "goals" | "import" | "inbox" | "backup" | "network" | "account" | "dev";
 
 export type AuthState = { enabled: boolean; authenticated: boolean };
+
+export type NetworkState = { use_proxy: boolean; proxy_configured: boolean; direct_gemini: boolean; telegram: boolean; drive: boolean };
+export type ServiceId = "gemini" | "proxy" | "telegram" | "drive" | "iconify";
+export type ServiceCheck = { id: ServiceId; name: string; ok: boolean | null; message: string; ms: number | null; without: string };
+export type ServicesCheck = { network: NetworkState; services: ServiceCheck[] };
 
 export type Entry = {
   id: string;

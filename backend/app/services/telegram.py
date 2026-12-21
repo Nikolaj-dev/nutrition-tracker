@@ -10,7 +10,7 @@ from app.core.config import get_settings
 from app.core.timeutil import today_in_zone
 from app.db.models import ChatMessage, NutritionEntry
 from app.db.session import MainSessionLocal
-from app.services import gemini
+from app.services import gemini, network
 from app.services.applog import error_details, log_event
 
 POLL_SECONDS = 25
@@ -33,7 +33,9 @@ HELP = (
 
 
 class TelegramError(RuntimeError):
-    pass
+    def __init__(self, message: str) -> None:
+        token = get_settings().telegram_bot_token
+        super().__init__(message.replace(token, "<token>") if token else message)
 
 
 def allowed_users() -> set[int]:
@@ -76,8 +78,7 @@ class TelegramBot:
 
     @property
     def enabled(self) -> bool:
-        settings = get_settings()
-        return bool(settings.telegram_bot_token and settings.gemini_proxy_url and settings.gemini_proxy_token)
+        return bool(get_settings().telegram_bot_token)
 
     def start(self) -> None:
         if self.enabled:
@@ -89,15 +90,27 @@ class TelegramBot:
             with contextlib.suppress(asyncio.CancelledError):
                 await self.task
 
-    def _relay(self) -> tuple[str, dict[str, str]]:
+    def _route(self, method: str = "", file: str = "") -> tuple[str, dict[str, str], dict[str, str]]:
+        """(url, query, headers): through the Vercel relay in proxy mode, otherwise straight to Telegram."""
         settings = get_settings()
-        url = f"{settings.gemini_proxy_url.rstrip('/')}/api/telegram"
-        return url, {"x-proxy-token": settings.gemini_proxy_token, "x-telegram-token": settings.telegram_bot_token}
+        if network.proxy_wanted():
+            if not network.proxy_configured():
+                raise TelegramError("включён режим прокси, но GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN не заданы")
+            headers = {"x-proxy-token": settings.gemini_proxy_token, "x-telegram-token": settings.telegram_bot_token}
+            return f"{network.proxy_base()}/api/telegram", {"method": method} if method else {"file": file}, headers
+        token = settings.telegram_bot_token
+        url = f"{network.TELEGRAM_API}/bot{token}/{method}" if method else f"{network.TELEGRAM_API}/file/bot{token}/{file}"
+        return url, {}, {}
 
-    async def call(self, method: str, **payload):
-        url, headers = self._relay()
+    async def ping(self, timeout: httpx.Timeout) -> str:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            me = await self.call("getMe", via=client)
+        return f"@{me.get('username', '?')}"
+
+    async def call(self, method: str, via: httpx.AsyncClient | None = None, **payload):
+        url, query, headers = self._route(method=method)
         try:
-            response = await self.client.post(url, params={"method": method}, json=payload, headers=headers)
+            response = await (via or self.client).post(url, params=query, json=payload, headers=headers)
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise TelegramError(f"{method}: {type(exc).__name__}: {exc}"[:300]) from exc
@@ -107,9 +120,9 @@ class TelegramBot:
 
     async def download(self, file_id: str) -> bytes:
         info = await self.call("getFile", file_id=file_id)
-        url, headers = self._relay()
         try:
-            response = await self.client.get(url, params={"file": info["file_path"]}, headers=headers)
+            url, query, headers = self._route(file=info["file_path"])
+            response = await self.client.get(url, params=query, headers=headers)
             response.raise_for_status()
         except (httpx.HTTPError, KeyError, TypeError) as exc:
             raise TelegramError(f"файл: {type(exc).__name__}: {exc}"[:300]) from exc

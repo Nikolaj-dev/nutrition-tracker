@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.core.timeutil import iso_seconds, now_tz
 from app.db.models import AppLog
 from app.db.session import MainSessionLocal
-from app.services import gemini
+from app.services import gemini, network
 from app.services.applog import details_of
 
 router = APIRouter(prefix="/logs")
@@ -56,7 +56,7 @@ def summarize(source: str, rows: list[AppLog]) -> dict:
         summary["avg_overhead_ms"] = average(overhead)
         summary["region"] = details[0].get("Регион функции") if details else None
         summary["last_ok"] = latest.level == "info" if latest else None
-        summary["enabled"] = bool(settings.gemini_proxy_url and settings.gemini_proxy_token)
+        summary["enabled"] = network.use_proxy()
         summary["url"] = settings.gemini_proxy_url
     return summary
 

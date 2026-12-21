@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.core.config import get_settings
 from app.core.timeutil import iso_seconds
 from app.schemas.nutrition import EntryCreate
+from app.services import network
 from app.services.applog import log_event
 from app.services.catalog import name_key
 
@@ -158,16 +159,20 @@ def portion(item: dict, grams: float, reference: Reference | None) -> tuple[dict
 
 
 def configured() -> bool:
-    settings = get_settings()
-    return bool(settings.gemini_proxy_url and settings.gemini_proxy_token) or bool(settings.gemini_api_key)
+    return network.use_proxy() if network.proxy_wanted() else bool(get_settings().gemini_api_key)
+
+
+def not_configured_reason() -> str:
+    if network.proxy_wanted():
+        return "Gemini не настроен: включён режим прокси, но GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN не заданы на сервере"
+    return "Gemini не настроен: режим прокси выключен, а GEMINI_API_KEY не задан на сервере"
 
 
 def endpoint(operation: str = "generateContent") -> tuple[str, dict[str, str]]:
     settings = get_settings()
     path = f"v1beta/models/{settings.gemini_model}:{operation}"
-    if settings.gemini_proxy_url and settings.gemini_proxy_token:
-        url = f"{settings.gemini_proxy_url.rstrip('/')}/api/proxy"
-        return f"{url}?path={path}", {"x-proxy-token": settings.gemini_proxy_token}
+    if network.use_proxy():
+        return f"{network.proxy_base()}/api/proxy?path={path}", {"x-proxy-token": settings.gemini_proxy_token}
     return GOOGLE_API + path, {"x-goog-api-key": settings.gemini_api_key}
 
 
@@ -248,8 +253,8 @@ async def analyze(
     catalog: list[str] | None = None,
 ) -> Analysis:
     if not configured():
-        log_event("gemini", "error", "Gemini не настроен", "Задайте GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN на сервере")
-        raise GeminiError("Gemini не настроен: задайте GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN (или GEMINI_API_KEY)")
+        log_event("gemini", "error", "Gemini не настроен", not_configured_reason())
+        raise GeminiError(not_configured_reason())
     url, headers = endpoint()
     request = build_request(text, image, history, "\n".join(filter(None, [note, catalog_note(catalog or []), reference_note(references or [])])))
     asked = {
@@ -384,7 +389,7 @@ def reached_gemini(response: httpx.Response) -> bool:
 async def check_connection() -> dict:
     """A cheap countTokens round trip that exercises the whole chain without spending generation quota."""
     if not configured():
-        return {"ok": False, "message": "Gemini не настроен на сервере"}
+        return {"ok": False, "message": not_configured_reason()}
     url, headers = endpoint("countTokens")
     payload = {"contents": [{"role": "user", "parts": [{"text": "проверка связи"}]}]}
     try:

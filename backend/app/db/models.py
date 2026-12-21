@@ -125,6 +125,16 @@ class AppLog(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class AppOption(Base):
+    """Server-wide switches set from the settings screen (e.g. the proxy mode); always read from the real schema."""
+
+    __tablename__ = "app_options"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class SyncLog(Base):
     __tablename__ = "sync_logs"
 
