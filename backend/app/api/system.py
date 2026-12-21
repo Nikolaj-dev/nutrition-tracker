@@ -52,6 +52,16 @@ async def telegram_report(request: Request):
     return {"sent": sent}
 
 
+@router.post("/telegram/reminder")
+async def telegram_reminder(request: Request):
+    """Sends the noon reminder right away."""
+    try:
+        sent = await request.app.state.telegram.send_reminder()
+    except TelegramError as exc:
+        raise HTTPException(status_code=502, detail=f"Telegram: {exc}") from exc
+    return {"sent": sent}
+
+
 async def probe(service: str, name: str, check: Callable[[], Awaitable[str]] | None, skipped: str = "") -> dict:
     """ok: True/False after a real request, None when the service is not set up or not used in this mode."""
     result = {"id": service, "name": name, "without": WITHOUT[service], "ok": None, "message": skipped, "ms": None}

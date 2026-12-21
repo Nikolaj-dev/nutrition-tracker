@@ -300,6 +300,19 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  async function sendTelegramReminder() {
+    setBusy("telegram");
+    setReport(null);
+    try {
+      const result = await api.telegramReminder();
+      setReport({ section: "telegram", ok: true, text: `Напоминание отправлено в Telegram (получателей: ${result.sent}).` });
+    } catch (reason) {
+      setReport({ section: "telegram", ok: false, text: messageOf(reason, "Не удалось отправить напоминание") });
+    } finally {
+      setBusy("");
+    }
+  }
+
   const backup = backupHealth(status);
   const drive = driveHealth(status);
   const reportFor = (section: SettingsSection) =>
@@ -531,6 +544,9 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
         </div>
         <button type="button" className="btn-outline wide" disabled={busy !== "" || !net?.telegram} onClick={() => void sendTelegramReport()}>
           {busy === "telegram" ? "Отправляю…" : "Отправить отчёт за вчера"}
+        </button>
+        <button type="button" className="btn-outline wide" disabled={busy !== "" || !net?.telegram} onClick={() => void sendTelegramReminder()}>
+          Отправить напоминание (как в 12:00)
         </button>
       </Panel>
       <button type="button" className="panel panel-link" onClick={() => setShowLogs(true)}>
