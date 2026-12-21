@@ -1,6 +1,8 @@
 import asyncio
 import base64
 import contextlib
+import random
+from datetime import date, timedelta
 
 import httpx
 
@@ -28,8 +30,79 @@ HELP = (
     "Например: «кофе с молоком и 2 кубика сахара», «на обед борщ 300 г и хлеб».\n"
     "Время можно указать в тексте: «в 8:30 овсянка».\n\n"
     "/today — итоги дня\n"
-    "Под каждым ответом есть кнопка «Отменить» — удалит добавленные записи."
+    "Под каждым ответом есть кнопка «Отменить» — удалит добавленные записи.\n\n"
+    "Каждый день в 00:00 пришлю отчёт за прошедшие сутки, а в 12:00 — мягкое напоминание поесть и попить."
 )
+
+
+MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря")
+FALLBACK_SUPPORT = {
+    "empty": "Похоже, вчера записей не было. Ничего страшного — сегодня новый день, начнём с завтрака 🙂",
+    "under": "Вчера получилось меньше нормы. Сегодня постарайся поесть спокойно и вовремя — организму нужна энергия 💛",
+    "over": "Вчера вышло чуть больше нормы — это нормально и бывает у всех. Сегодня просто вернёмся к привычному ритму 🌿",
+    "norm": "Вчера ты уложился в норму — отличная работа! Так держать 💪",
+}
+REMINDERS = (
+    "Полдень — самое время для нормального обеда 🍲 И не забудь стакан воды.",
+    "Мягкое напоминание: поешь что-нибудь сытное и выпей воды 💧",
+    "Сделай паузу: обед и пара глотков воды — лучшая инвестиция во вторую половину дня 🌿",
+    "Привет! Середина дня — проверь, поел ли ты и сколько выпил воды 🙂",
+)
+
+
+def day_label(day: date) -> str:
+    return f"{day.day} {MONTHS[day.month - 1]}"
+
+
+def mark(value: float, target: float, low: float, high: float | None = None) -> str:
+    """✅ inside [low, high] share of the target, ⬇️ below, ⬆️ above; high=None means more is always fine."""
+    if target <= 0:
+        return ""
+    share = value / target
+    if share < low:
+        return f"⬇️ {round(share * 100)}%"
+    if high is not None and share > high:
+        return f"⬆️ {round(share * 100)}%"
+    return "✅"
+
+
+def verdict(dashboard: dict) -> tuple[str, str]:
+    """(kind, text): kind picks the fallback phrase."""
+    targets, eaten = dashboard["targets"], dashboard["eaten_calories"]
+    if not dashboard["entries"]:
+        return "empty", "записей за день нет"
+    if eaten < targets["calorie_corridor_min"]:
+        return "under", f"недоел — на {fmt(targets['calorie_corridor_min'] - eaten)} HP меньше коридора"
+    if eaten > targets["daily_calorie_target"]:
+        return "over", f"переел — на {fmt(eaten - targets['daily_calorie_target'])} HP больше нормы"
+    return "norm", "в норме 🎯"
+
+
+def report_text(day: date, dashboard: dict) -> tuple[str, str]:
+    """(report without the phrase, kind of the day)."""
+    targets = dashboard["targets"]
+    lines = [f"🌙 Начались новые сутки. Отчёт за {day_label(day)}:", ""]
+    entries = dashboard["entries"]
+    if entries:
+        lines.append("🍽 Что съедено:")
+        lines += [
+            f"{entry['recorded_at'][11:16]} {entry['item_name']}" + (f" — {entry['amount_text']}" if entry.get("amount_text") else "") + f" · {fmt(entry['calories'])} HP"
+            for entry in entries
+        ]
+        lines.append("")
+    kind, summary = verdict(dashboard)
+    calories_mark = "✅" if kind == "norm" else ("⬇️" if kind == "under" else "⬆️" if kind == "over" else "")
+    lines += [
+        f"Калории: {fmt(dashboard['eaten_calories'])} ± {fmt(dashboard['calories_dev'])} из {fmt(targets['calorie_corridor_min'])}–{fmt(targets['daily_calorie_target'])} HP {calories_mark}".rstrip(),
+        f"Белки: {fmt(dashboard['protein'])} / {fmt(targets['protein_target_g'])} г {mark(dashboard['protein'], targets['protein_target_g'], 0.9)}".rstrip(),
+        f"Жиры: {fmt(dashboard['fat'])} / {fmt(targets['fat_target_g'])} г {mark(dashboard['fat'], targets['fat_target_g'], 0.8, 1.1)}".rstrip(),
+        f"Углеводы: {fmt(dashboard['carbs'])} / {fmt(targets['carbs_target_g'])} г {mark(dashboard['carbs'], targets['carbs_target_g'], 0.8, 1.1)}".rstrip(),
+        f"Клетчатка: {fmt(dashboard['fiber'])} / {fmt(targets['fiber_target_g'])} г {mark(dashboard['fiber'], targets['fiber_target_g'], 0.9)}".rstrip(),
+        f"Вода: {fmt(dashboard['liquid_ml'])} / {fmt(targets['daily_water_target_ml'])} мл {mark(dashboard['liquid_ml'], targets['daily_water_target_ml'], 0.9)}".rstrip(),
+        "",
+        f"Итог: {summary}",
+    ]
+    return "\n".join(lines), kind
 
 
 class TelegramError(RuntimeError):
@@ -127,6 +200,47 @@ class TelegramBot:
         except (httpx.HTTPError, KeyError, TypeError) as exc:
             raise TelegramError(f"файл: {type(exc).__name__}: {exc}"[:300]) from exc
         return response.content
+
+    async def broadcast(self, text: str) -> int:
+        """Sends to every allowed user (a private chat's id equals the user's id); returns how many got it."""
+        users = sorted(allowed_users())
+        if not self.enabled or not users:
+            raise TelegramError("бот не настроен: нужны TELEGRAM_BOT_TOKEN и TELEGRAM_ALLOWED_USERS")
+        sent = 0
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            for user in users:
+                await self.call("sendMessage", via=client, chat_id=user, text=text[:4000])
+                sent += 1
+        return sent
+
+    async def send_report(self, day: date | None = None) -> int:
+        day = day or today_in_zone() - timedelta(days=1)
+        async with MainSessionLocal() as session:
+            dashboard = await build_dashboard(session, day)
+        text, kind = report_text(day, dashboard)
+        phrase = await gemini.support_phrase(text) if kind != "empty" else ""
+        sent = await self.broadcast(f"{text}\n\n{phrase or FALLBACK_SUPPORT[kind]}")
+        log_event("app", "info", f"Telegram: отчёт за {day_label(day)} отправлен", "", {"Получателей": sent, "Фраза": "от Gemini" if phrase else "запасная"})
+        return sent
+
+    async def send_reminder(self) -> int:
+        async with MainSessionLocal() as session:
+            dashboard = await build_dashboard(session, today_in_zone())
+        targets = dashboard["targets"]
+        progress = (
+            f"Сегодня записано {fmt(dashboard['eaten_calories'])} из {fmt(targets['daily_calorie_target'])} HP, жидкость {fmt(dashboard['liquid_ml'])} из {fmt(targets['daily_water_target_ml'])} мл."
+            if dashboard["entries"]
+            else "Пока ничего не записано — самое время поесть и отметить это здесь 🙂"
+        )
+        return await self.broadcast(f"☀️ {random.choice(REMINDERS)}\n\n{progress}")
+
+    async def scheduled(self, job: str) -> None:
+        if not self.enabled or not allowed_users():
+            return
+        try:
+            await (self.send_report() if job == "report" else self.send_reminder())
+        except Exception as exc:
+            log_event("app", "error", f"Telegram: не отправил {'отчёт' if job == 'report' else 'напоминание'}", f"{type(exc).__name__}: {exc}"[:300], error_details(exc))
 
     async def say(self, chat_id: int, text: str, undo: int | None = None) -> None:
         markup = {"inline_keyboard": [[{"text": "↩️ Отменить", "callback_data": f"{UNDO}{undo}"}]]} if undo else None

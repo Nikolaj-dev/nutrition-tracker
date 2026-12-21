@@ -456,7 +456,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .bottom-nav {
   position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
   width: 100%; max-width: 440px; height: calc(var(--nav-h) + var(--safe-bottom)); background: #10141b;
-  border-top: 1px solid var(--border-bronze); display: grid; grid-template-columns: repeat(6, 1fr); z-index: 30;
+  border-top: 1px solid var(--border-bronze); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; z-index: 30;
   padding-bottom: var(--safe-bottom);
 }
 .nav-btn {

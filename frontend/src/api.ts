@@ -279,6 +279,7 @@ export const api = {
   network: () => request<NetworkState>("/api/system/network", { timeoutMs: GET_TIMEOUT_MS }),
   setProxy: (use_proxy: boolean) => request<NetworkState>("/api/system/network", json("PUT", { use_proxy })),
   checkServices: () => request<ServicesCheck>("/api/system/check", { method: "POST" }),
+  telegramReport: () => request<{ sent: number }>("/api/system/telegram/report", { method: "POST" }),
   products: () => request<{ products: Product[] }>("/api/products"),
   productPhotoUpload: (name: string, photo: PhotoUpload) => request<unknown>(`/api/products/image?name=${encodeURIComponent(name)}`, json("PUT", photo)),
   productPhotoDelete: (name: string) => request<void>(`/api/products/image?name=${encodeURIComponent(name)}`, { method: "DELETE" }),

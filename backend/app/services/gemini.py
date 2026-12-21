@@ -450,6 +450,26 @@ def usage_details(usage: dict) -> dict:
     }
 
 
+SUPPORT_INSTRUCTION = """Ты — тёплый и тактичный помощник дневника питания. Тебе дают итоги прошедшего дня: что человек съел, калории и БЖУ против нормы, воду.
+Напиши одну-две короткие фразы по-русски, обращаясь на «ты»: поддержи, отметь, что получилось хорошо, и мягко подскажи одну вещь на завтра, если есть что улучшить.
+Без упрёков, без цифр калорий, без markdown, можно один эмодзи. Верни массив из одного объекта {"phrase": "..."}."""
+
+
+async def support_phrase(summary: str) -> str:
+    """A short encouraging line for the daily report; empty string when Gemini is unavailable."""
+    if not configured():
+        return ""
+    schema = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"phrase": {"type": "STRING"}}, "required": ["phrase"]}}
+    context = {"Задача": "фраза для отчёта за день"}
+    try:
+        items, usage, elapsed = await _generate(SUPPORT_INSTRUCTION, [{"text": summary}], schema, context, "Фраза для отчёта")
+    except GeminiError:
+        return ""
+    phrase = " ".join(str(items[0].get("phrase") or "").split())[:400] if items else ""
+    log_event("gemini", "info", "Фраза для отчёта за день", phrase, {**context, **usage_details(usage)}, elapsed)
+    return phrase
+
+
 def parse_queries(items: list[dict]) -> dict[str, list[str]]:
     queries = {}
     for item in items:

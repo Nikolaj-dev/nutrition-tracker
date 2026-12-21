@@ -3,12 +3,13 @@ import time
 from collections.abc import Awaitable, Callable
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from app.core.config import get_settings
 from app.services import gemini, network
 from app.services.product_images import FALLBACK, ICON_SET, ICON_URL
+from app.services.telegram import TelegramError
 
 router = APIRouter(prefix="/system")
 
@@ -38,6 +39,17 @@ async def get_network():
 async def put_network(body: NetworkIn):
     await network.set_proxy(body.use_proxy)
     return network.status()
+
+
+@router.post("/telegram/report")
+async def telegram_report(request: Request):
+    """Sends the report for the previous day right away, the same one the bot posts at midnight."""
+    bot = request.app.state.telegram
+    try:
+        sent = await bot.send_report()
+    except TelegramError as exc:
+        raise HTTPException(status_code=502, detail=f"Telegram: {exc}") from exc
+    return {"sent": sent}
 
 
 async def probe(service: str, name: str, check: Callable[[], Awaitable[str]] | None, skipped: str = "") -> dict:

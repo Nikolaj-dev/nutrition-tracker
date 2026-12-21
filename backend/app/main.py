@@ -96,6 +96,17 @@ async def lifespan(app: FastAPI):
         max_instances=1,
         misfire_grace_time=3600,
     )
+    for job, hour in (("report", 0), ("reminder", 12)):
+        scheduler.add_job(
+            telegram_bot.scheduled,
+            CronTrigger(hour=hour, minute=0, timezone=ZONE),
+            args=[job],
+            id=f"telegram-{job}",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=900,
+        )
     scheduler.start()
     logger.info("backup mirror scheduled at hours %s", cron_hours(settings.sync_interval_hours))
     applog.log_event(

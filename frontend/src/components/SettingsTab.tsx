@@ -287,6 +287,19 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  async function sendTelegramReport() {
+    setBusy("telegram");
+    setReport(null);
+    try {
+      const result = await api.telegramReport();
+      setReport({ section: "telegram", ok: true, text: `Отчёт за вчера отправлен в Telegram (получателей: ${result.sent}).` });
+    } catch (reason) {
+      setReport({ section: "telegram", ok: false, text: messageOf(reason, "Не удалось отправить отчёт") });
+    } finally {
+      setBusy("");
+    }
+  }
+
   const backup = backupHealth(status);
   const drive = driveHealth(status);
   const reportFor = (section: SettingsSection) =>
@@ -509,6 +522,16 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
       <div className="group-title">Приложение</div>
       <Panel id="network" icon="🌐" title="Сеть и внешние сервисы" hint={networkHint(net)} open={open.has("network")} onToggle={() => toggle("network")}>
         <NetworkSettings net={net} setNet={setNet} toast={toast} />
+      </Panel>
+      <Panel id="telegram" icon="✈️" title="Telegram-бот" hint={net?.telegram ? "отчёт в 00:00, напоминание в 12:00" : "не настроен на сервере"} open={open.has("telegram")} onToggle={() => toggle("telegram")}>
+        {reportFor("telegram")}
+        <div className="item-meta subtle">
+          Бот записывает еду из текста, фото и голосовых — как чат. Каждый день в 00:00 он присылает отчёт за прошедшие сутки, а в 12:00 — мягкое
+          напоминание поесть и попить.
+        </div>
+        <button type="button" className="btn-outline wide" disabled={busy !== "" || !net?.telegram} onClick={() => void sendTelegramReport()}>
+          {busy === "telegram" ? "Отправляю…" : "Отправить отчёт за вчера"}
+        </button>
       </Panel>
       <button type="button" className="panel panel-link" onClick={() => setShowLogs(true)}>
         <span className="panel-head">
