@@ -19,11 +19,34 @@ UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 FOLDER = "application/vnd.google-apps.folder"
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 DOWNLOAD_CONCURRENCY = 8
-DOCUMENT_FILES = {"_settings.json": "settings", "_presets.json": "presets"}
+DOCUMENT_FILES = {"_settings.json": "settings", "_presets.json": "presets", "_products.json": "products"}
+GOOGLE_DOC = "application/vnd.google-apps.document"
+INBOX_FOLDER = "AnemoBook Inbox"
+INBOX_MARKER = "ANEMOBOOK_IMPORT"
+INBOX_MAX_BYTES = 1_000_000
+INBOX_LIMIT = 50
 
 
 class DriveError(RuntimeError):
     pass
+
+
+@dataclass
+class InboxFile:
+    id: str
+    name: str
+    version: str
+    text: str
+    in_folder: bool
+
+
+def inbox_payload(text: str, require_marker: bool) -> str | None:
+    """The JSON part of an inbox note; docs found by search must carry the marker on a line of its own."""
+    lines = text.lstrip("\ufeff").splitlines()
+    for index, line in enumerate(lines):
+        if line.strip(" \t*#`_>").upper() == INBOX_MARKER:
+            return "\n".join(lines[index + 1 :])
+    return None if require_marker else text
 
 
 def day_path(day: date) -> tuple[str, str, str]:
@@ -166,6 +189,37 @@ class DriveClient:
             day_payloads = await asyncio.gather(*(download(file_id) for file_id in day_ids.values()))
             documents = {key: await download(file_id) for key, file_id in document_ids.items()}
         return dict(zip(day_ids, day_payloads)), documents
+
+    async def inbox(self) -> list[InboxFile]:
+        """Notes waiting for import: anything in the «AnemoBook Inbox» folder plus Google Docs anywhere that carry the marker."""
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            folder = await self._folder(client, "root", INBOX_FOLDER)
+            queries = (
+                (True, f"'{folder}' in parents and trashed = false and mimeType != '{FOLDER}'"),
+                (False, f"mimeType = '{GOOGLE_DOC}' and fullText contains '{INBOX_MARKER}' and trashed = false"),
+            )
+            found: dict[str, tuple[dict, bool]] = {}
+            for in_folder, query in queries:
+                params = {"q": query, "fields": "files(id, name, mimeType, modifiedTime, size)", "pageSize": INBOX_LIMIT, "orderBy": "modifiedTime"}
+                for item in (await self._call(client, "GET", API, params=params)).json().get("files", []):
+                    found.setdefault(item["id"], (item, in_folder))
+            notes: list[InboxFile] = []
+            for item, in_folder in found.values():
+                mime_type = item.get("mimeType", "")
+                readable = mime_type == GOOGLE_DOC or mime_type.startswith("text/") or mime_type == "application/json"
+                if not readable or int(item.get("size") or 0) > INBOX_MAX_BYTES:
+                    continue
+                if mime_type == GOOGLE_DOC:
+                    response = await self._call(client, "GET", f"{API}/{item['id']}/export", params={"mimeType": "text/plain"})
+                else:
+                    response = await self._call(client, "GET", f"{API}/{item['id']}", params={"alt": "media"})
+                text = response.content[:INBOX_MAX_BYTES].decode("utf-8-sig", errors="replace")
+                notes.append(InboxFile(item["id"], item.get("name", ""), f"{item['id']}@{item.get('modifiedTime', '')}", text, in_folder))
+            return notes
+
+    async def trash(self, file_id: str) -> None:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            await self._call(client, "PATCH", f"{API}/{file_id}", params={"fields": "id"}, json={"trashed": True})
 
     async def sync(self, days: dict[date, dict | None], documents: dict) -> int:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:

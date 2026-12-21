@@ -1,6 +1,6 @@
 export type EntryType = "food" | "drink";
 export type Tab = "journal" | "chat" | "presets" | "analytics" | "weight" | "settings";
-export type SettingsSection = "goals" | "import" | "backup" | "account" | "dev";
+export type SettingsSection = "goals" | "import" | "inbox" | "backup" | "account" | "dev";
 
 export type AuthState = { enabled: boolean; authenticated: boolean };
 
@@ -18,6 +18,7 @@ export type Entry = {
   fat: number;
   carbs: number;
   fiber: number;
+  water_ml: number;
 };
 
 export type Settings = {
@@ -101,6 +102,7 @@ export type Preset = {
   fat: number;
   carbs: number;
   fiber: number;
+  water_ml?: number | null;
 };
 
 export type PresetDraft = Omit<Preset, "id">;
@@ -112,15 +114,20 @@ export type Product = {
   name: string;
   entry_type: EntryType;
   aliases: string[];
-  image_source: "" | "wiki" | "user" | "removed";
-  wiki_title: string;
+  image_source: "" | "icon" | "user" | "removed";
+  image_ref: string;
   uses: number;
   last_date: string | null;
 };
 
 export type PhotoUpload = { mime_type: "image/jpeg"; data: string };
 
-export type EntryDraft = Omit<Entry, "id" | "recorded_at" | "consumed_date"> & { recorded_at: string; consumed_date: string };
+export type EntryDraft = Omit<Entry, "id" | "recorded_at" | "consumed_date" | "water_ml"> & {
+  recorded_at: string;
+  consumed_date: string;
+  water_ml?: number | null;
+  client_id?: string;
+};
 
 export type SyncLog = {
   id: number;
@@ -143,7 +150,9 @@ export type SyncStatus = {
   drive: DriveStatus;
 };
 
-export type DriveStatus = { enabled: boolean; last_success_at: string | null; last_error: string; pending_days: number };
+export type InboxStatus = { checked_at: string | null; error: string; imported_total: number };
+
+export type DriveStatus = { enabled: boolean; last_success_at: string | null; last_error: string; pending_days: number; inbox: InboxStatus };
 
 export type ChatItem = Pick<Entry, "id" | "entry_type" | "item_name" | "amount_text" | "calories" | "calories_dev"> & {
   source?: "preset" | "estimate" | "adjusted";

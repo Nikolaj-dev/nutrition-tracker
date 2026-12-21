@@ -103,7 +103,7 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
           <span className="legend-dash gold" /> лимит {ru(kcal)} HP
         </div>
         <BarChart
-          bars={points.map((point) => ({ key: point.date, value: point.calories, color: balanceColor(point.calories, kcal) }))}
+          bars={points.map((point) => ({ key: point.date, value: point.calories, color: balanceColor(point.calories, kcal, kcalMin) }))}
           activeKey={date}
           limit={kcal}
           lineColor="rgba(217, 178, 111, 0.7)"

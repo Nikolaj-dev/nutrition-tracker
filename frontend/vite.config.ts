@@ -25,7 +25,15 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//],
         globPatterns: ["**/*.{js,css,html,svg,png,ico}"],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname === "/api/products/image",
+            handler: "StaleWhileRevalidate",
+            options: { cacheName: "product-images", expiration: { maxEntries: 400 } },
+          },
+        ],
       },
     }),
   ],

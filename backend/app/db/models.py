@@ -40,6 +40,7 @@ class NutritionEntry(Base):
     fat: Mapped[float] = mapped_column(Float)
     carbs: Mapped[float] = mapped_column(Float)
     fiber: Mapped[float] = mapped_column(Float, default=0)
+    water_ml: Mapped[float] = mapped_column(Float, default=0)
     raw_json: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -74,6 +75,7 @@ class Preset(Base):
     fat: Mapped[float] = mapped_column(Float, default=0)
     carbs: Mapped[float] = mapped_column(Float, default=0)
     fiber: Mapped[float] = mapped_column(Float, default=0)
+    water_ml: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -87,7 +89,8 @@ class Product(Base):
     key: Mapped[str] = mapped_column(String(300), unique=True)
     entry_type: Mapped[str] = mapped_column(String(16), default="food")
     aliases: Mapped[list] = mapped_column(JSONB, default=list)
-    wiki_title: Mapped[str] = mapped_column(String(200), default="")
+    # The illustration's Iconify name ("fluent-emoji-flat:hot-beverage"); empty for user photos.
+    image_ref: Mapped[str] = mapped_column(String(200), default="")
     image: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
     image_type: Mapped[str] = mapped_column(String(32), default="")
     image_source: Mapped[str] = mapped_column(String(16), default="")

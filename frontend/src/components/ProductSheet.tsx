@@ -81,7 +81,7 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
       const result = await api.productPhotoSearch(food.name);
       refreshPhotos();
       await load();
-      return result.found ? "Фото найдено" : "В Википедии подходящего фото нет — загрузите своё";
+      return result.found ? "Картинка подобрана" : "Gemini сейчас недоступен — попробуйте позже";
     });
 
   const removePhoto = () =>
@@ -110,12 +110,12 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
   const photoNote =
     product?.image_source === "user"
       ? "Ваше фото"
-      : product?.image_source === "wiki"
-        ? `Фото из Википедии${product.wiki_title ? ` · ${product.wiki_title}` : ""}`
+      : product?.image_source === "icon"
+        ? "Иллюстрация подобрана Gemini"
         : product?.image_source === "removed"
-          ? "Фото убрано"
-          : "Фото пока нет";
-  const hasPhoto = product?.image_source === "wiki" || product?.image_source === "user";
+          ? "Картинка убрана"
+          : "Картинка подбирается…";
+  const hasPhoto = product?.image_source === "icon" || product?.image_source === "user";
 
   return (
     <Sheet title="Продукт" onClose={onClose}>
@@ -148,12 +148,12 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
           </label>
           {product.image_source !== "user" && (
             <button type="button" className="btn-sm" disabled={busy !== ""} onClick={() => void search()}>
-              {busy === "search" ? "Ищу…" : "🔍 Найти фото"}
+              {busy === "search" ? "Ищу…" : "🎨 Подобрать картинку"}
             </button>
           )}
           {hasPhoto && (
             <button type="button" className="btn-sm" disabled={busy !== ""} onClick={() => void removePhoto()}>
-              Убрать фото
+              Убрать картинку
             </button>
           )}
         </div>

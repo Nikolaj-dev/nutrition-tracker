@@ -47,6 +47,10 @@ async def prepare_storage() -> None:
     if empty and mirrored:
         applog.log_event("app", "warning", "Основная база пуста — восстанавливаю из резервной", f"Дней в зеркале: {mirrored}")
         await mirror_service.restore_all()
+    elif empty and drive_backup.enabled:
+        # A brand-new server: both databases are empty, so the Drive copy is the only one left.
+        applog.log_event("app", "warning", "Обе базы пусты — восстанавливаю с Google Drive", "")
+        await mirror_service.restore_from_drive()
 
 
 @asynccontextmanager
@@ -66,6 +70,15 @@ async def lifespan(app: FastAPI):
         mirror_service.scheduled,
         CronTrigger(hour=cron_hours(settings.sync_interval_hours), minute=0, timezone=ZONE),
         id="backup-mirror",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=3600,
+    )
+    scheduler.add_job(
+        mirror_service.scheduled_inbox,
+        CronTrigger(minute=15, timezone=ZONE),
+        id="drive-inbox",
         replace_existing=True,
         coalesce=True,
         max_instances=1,

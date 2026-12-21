@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-from dataclasses import dataclass
 from datetime import timedelta
 
 import httpx
@@ -12,23 +11,30 @@ from app.db.session import MainSessionLocal
 from app.services import catalog, gemini
 from app.services.applog import error_details, log_event
 
-# Wikimedia answers 403 to user agents without a contact URL.
-USER_AGENT = "AnemoBook/1.0 (https://anemobook.duckdns.org; personal nutrition tracker)"
-WIKI_API = "https://{lang}.wikipedia.org/w/api.php"
-THUMB_PX = 320
-MAX_BYTES = 2_000_000
-BATCH = 20
-RETRY_AFTER = timedelta(days=7)
+# One flat cartoon set keeps every card in the same 2D style; Gemini only picks from this list.
+ICON_SET = "fluent-emoji-flat"
+ICON_URL = "https://api.iconify.design/{set}/{name}.svg?width=512&height=512"
+ICONS = (
+    "amphora avocado baby-bottle bacon bagel baguette-bread banana beans beer-mug bell-pepper bento-box beverage-box "
+    "birthday-cake blueberries bottle-with-popping-cork bowl-with-spoon bread broccoli brown-mushroom bubble-tea burrito "
+    "butter candy canned-food carrot cheese-wedge cherries chestnut chocolate-bar clinking-beer-mugs clinking-glasses "
+    "cocktail-glass coconut cooked-rice cookie cooking crab croissant cucumber cup-with-straw cupcake curry-rice custard "
+    "cut-of-meat dango doughnut dumpling ear-of-corn egg eggplant falafel fish-cake-with-swirl flatbread fondue "
+    "fork-and-knife-with-plate fortune-cookie french-fries fried-shrimp garlic ginger-root glass-of-milk grapes green-apple "
+    "green-salad hamburger honey-pot hot-beverage hot-dog hot-pepper ice ice-cream jar kiwi-fruit leafy-green lemon lime "
+    "lobster lollipop mango mate meat-on-bone melon moon-cake mushroom oden olive onion oyster pancakes pea-pod peach "
+    "peanuts pear pie pineapple pizza popcorn pot-of-food potato poultry-leg pouring-liquid pretzel red-apple rice-ball "
+    "rice-cracker roasted-sweet-potato sake salt sandwich shallow-pan-of-food shaved-ice shortcake shrimp soft-ice-cream "
+    "spaghetti squid steaming-bowl strawberry stuffed-flatbread sushi taco takeout-box tamale tangerine "
+    "teacup-without-handle teapot tomato tropical-drink tumbler-glass waffle watermelon wine-glass"
+).split()
+FALLBACK = {"food": "fork-and-knife-with-plate", "drink": "cup-with-straw"}
+MAX_BYTES = 200_000
+BATCH = 40
+RETRY_AFTER = timedelta(days=1)
 IDLE_SECONDS = 3600
 TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 IMAGE_TYPES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png", b"RIFF": "image/webp", b"GIF8": "image/gif"}
-
-
-@dataclass
-class Found:
-    data: bytes
-    mime_type: str
-    title: str
 
 
 def sniff(data: bytes) -> str | None:
@@ -40,39 +46,22 @@ def sniff(data: bytes) -> str | None:
     return None
 
 
-def pick_thumbnail(pages: list[dict]) -> tuple[str, str] | None:
-    """The first page whose lead image is a photo; SVG thumbnails are formulas, maps and logos."""
-    for page in sorted(pages, key=lambda item: item.get("index", 0)):
-        source = (page.get("thumbnail") or {}).get("source", "")
-        if source and ".svg" not in source.lower():
-            return source, page.get("title", "")
-    return None
+def icon_ref(name: str) -> str:
+    return f"{ICON_SET}:{name}"
 
 
-async def wiki_lookup(client: httpx.AsyncClient, lang: str, params: dict) -> tuple[str, str] | None:
-    query = {"action": "query", "prop": "pageimages", "piprop": "thumbnail", "pithumbsize": THUMB_PX, "format": "json", "formatversion": 2, **params}
-    response = await client.get(WIKI_API.format(lang=lang), params=query)
+def known_icon(ref: str) -> str:
+    prefix, _, name = (ref or "").partition(":")
+    return name if prefix == ICON_SET and name in ICONS else ""
+
+
+async def fetch_icon(client: httpx.AsyncClient, icon: str) -> bytes:
+    response = await client.get(ICON_URL.format(set=ICON_SET, name=icon))
     response.raise_for_status()
-    return pick_thumbnail(response.json().get("query", {}).get("pages", []))
-
-
-async def find_image(client: httpx.AsyncClient, name: str, title: str) -> Found | None:
-    attempts = []
-    if title:
-        attempts += [("en", {"titles": title, "redirects": 1}), ("en", {"generator": "search", "gsrsearch": title, "gsrlimit": 3})]
-    attempts.append(("ru", {"generator": "search", "gsrsearch": name, "gsrlimit": 3}))
-    for lang, params in attempts:
-        hit = await wiki_lookup(client, lang, params)
-        if hit is None:
-            continue
-        url, page = hit
-        response = await client.get(url)
-        if response.status_code != 200 or len(response.content) > MAX_BYTES:
-            continue
-        mime_type = sniff(response.content)
-        if mime_type:
-            return Found(response.content, mime_type, page if lang == "en" else f"ru: {page}")
-    return None
+    data = response.content
+    if not data.lstrip().startswith(b"<svg") or len(data) > MAX_BYTES:
+        raise httpx.HTTPError(f"{icon}: ответ не похож на SVG")
+    return data
 
 
 class ImageFinder:
@@ -94,7 +83,7 @@ class ImageFinder:
             try:
                 await self.cycle()
             except Exception as exc:
-                log_event("app", "error", "Поиск фото продуктов: сбой", f"{type(exc).__name__}: {exc}"[:300], error_details(exc))
+                log_event("app", "error", "Картинки продуктов: сбой", f"{type(exc).__name__}: {exc}"[:300], error_details(exc))
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(catalog.changed.wait(), IDLE_SECONDS)
 
@@ -112,46 +101,39 @@ class ImageFinder:
                 )
             )
         if due:
-            await self.search([(product.id, product.name, product.wiki_title) for product in due])
+            await self.search([(product.id, product.name, product.entry_type, known_icon(product.image_ref)) for product in due])
 
-    async def search(self, products: list[tuple[int, str, str]]) -> int:
-        """Looks up photos for (id, name, known article title) triples; returns how many were found."""
-        unknown = [name for _, name, title in products if not title]
+    async def search(self, products: list[tuple[int, str, str, str]]) -> int:
+        """Gives each (id, name, entry_type, known icon) a cartoon illustration; returns how many got one."""
+        unknown = [name for _, name, _, known in products if not known]
         try:
-            titles = await gemini.wiki_titles(unknown)
+            picks = await gemini.pick_icons(unknown, ICONS) if unknown else {}
         except gemini.GeminiError:
-            titles = {}
+            return 0
         found_count = 0
-        async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=True) as client:
-            for product_id, name, known in products:
-                title = known or titles.get(name, "")
+        async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
+            for product_id, name, entry_type, known in products:
+                icon = known or picks.get(name) or FALLBACK.get(entry_type, FALLBACK["food"])
                 try:
-                    found = await find_image(client, name, title)
+                    data = await fetch_icon(client, icon)
                 except httpx.HTTPError as exc:
-                    log_event("app", "warning", "Фото продуктов: Википедия недоступна", f"{type(exc).__name__}: {exc}"[:300], {"Продукт": name})
-                    await self.save(product_id, name, None, title, checked=False)
+                    log_event("app", "warning", "Картинки продуктов: Iconify недоступен", f"{type(exc).__name__}: {exc}"[:300], {"Продукт": name})
                     break
-                await self.save(product_id, name, found, title)
-                found_count += found is not None
+                if await self.save(product_id, icon, data):
+                    found_count += 1
+                    log_event("app", "info", f"Картинка продукта: {name}", "", {"Иконка": icon})
         return found_count
 
-    async def save(self, product_id: int, name: str, found: Found | None, title: str, checked: bool = True) -> None:
+    async def save(self, product_id: int, icon: str, data: bytes) -> bool:
         async with MainSessionLocal() as session:
             product = await session.get(Product, product_id)
-            if product is None or product.image_source == "user":
-                return
-            product.wiki_title = found.title if found is not None else title
-            if checked:
-                product.image_checked_at = now_tz()
-            if found is not None:
-                product.image, product.image_type, product.image_source = found.data, found.mime_type, "wiki"
+            if product is None or product.image_source in ("user", "removed"):
+                return False
+            product.image, product.image_type, product.image_source = data, "image/svg+xml", "icon"
+            product.image_ref = icon_ref(icon)
+            product.image_checked_at = now_tz()
             await session.commit()
-        if not checked:
-            return
-        if found is None:
-            log_event("app", "info", f"Фото не найдено: {name}", "Можно загрузить своё в карточке продукта")
-        else:
-            log_event("app", "info", f"Фото продукта: {name}", "", {"Статья Википедии": found.title, "Размер, КБ": round(len(found.data) / 1024, 1)})
+        return True
 
 
 finder = ImageFinder()

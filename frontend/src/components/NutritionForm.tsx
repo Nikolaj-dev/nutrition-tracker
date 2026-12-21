@@ -11,9 +11,11 @@ export type Nutrition = {
   entry_type: EntryType;
   time: string;
   amount_text: string;
+  /** null lets the server estimate it from the volume and the dry matter. */
+  water_ml: number | null;
 } & Record<NumberField, number>;
 
-type Draft = Omit<Nutrition, NumberField> & Record<NumberField, string>;
+type Draft = Omit<Nutrition, NumberField | "water_ml"> & Record<NumberField | "water_ml", string>;
 
 export function toDraft(source: Partial<Nutrition>): Draft {
   const draft: Draft = {
@@ -28,6 +30,7 @@ export function toDraft(source: Partial<Nutrition>): Draft {
     fat: "",
     carbs: "",
     fiber: "",
+    water_ml: source.water_ml || source.water_ml === 0 ? String(source.water_ml) : "",
   };
   for (const key of NUMBER_FIELDS) {
     const value = source[key];
@@ -47,6 +50,7 @@ type Props = {
 
 export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDelete, deleteLabel = "Удалить" }: Props) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
+  const [waterTouched, setWaterTouched] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const drink = draft.entry_type === "drink";
@@ -56,6 +60,16 @@ export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDele
     onChange: (event: { target: { value: string } }) => setDraft({ ...draft, [key]: event.target.value }),
   });
 
+  function changeVolume(value: string) {
+    const next = { ...draft, grams_est: value };
+    const before = initial.grams_est ?? 0;
+    // Keeps the saved water share when only the portion changes.
+    if (!waterTouched && initial.water_ml != null && before > 0) {
+      next.water_ml = String(Math.round(((initial.water_ml * parseNumber(value)) / before) * 10) / 10);
+    }
+    setDraft(next);
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -64,8 +78,9 @@ export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDele
       if (!name) throw new Error("Введите название");
       if (withTime && !/^\d{2}:\d{2}$/.test(draft.time)) throw new Error("Укажите время");
       const numbers = Object.fromEntries(NUMBER_FIELDS.map((key) => [key, parseNumber(draft[key])])) as Record<NumberField, number>;
+      const water_ml = draft.water_ml.trim() ? parseNumber(draft.water_ml) : null;
       setBusy(true);
-      await onSubmit({ ...draft, name, amount_text: draft.amount_text.trim(), ...numbers });
+      await onSubmit({ ...draft, name, amount_text: draft.amount_text.trim(), ...numbers, water_ml });
     } catch (reason) {
       setError(messageOf(reason, "Не удалось сохранить"));
     } finally {
@@ -104,7 +119,20 @@ export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDele
         </label>
         <label className="nfield">
           <span className="nlabel">{drink ? "Объём, мл" : "Вес, г"}</span>
-          <input className="form-input" inputMode="decimal" {...bind("grams_est")} />
+          <input className="form-input" inputMode="decimal" value={draft.grams_est} onChange={(event) => changeVolume(event.target.value)} />
+        </label>
+        <label className="nfield">
+          <span className="nlabel">Вода, мл</span>
+          <input
+            className="form-input"
+            inputMode="decimal"
+            placeholder={drink ? "авто" : "0"}
+            value={draft.water_ml}
+            onChange={(event) => {
+              setWaterTouched(true);
+              setDraft({ ...draft, water_ml: event.target.value });
+            }}
+          />
         </label>
         <label className="nfield">
           <span className="nlabel">HP (ккал)</span>
@@ -131,7 +159,9 @@ export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDele
           <input className="form-input" inputMode="decimal" {...bind("fiber")} />
         </label>
       </div>
-      {drink && <div className="item-meta">Объём напитка засчитывается в гидратацию.</div>}
+      <div className="item-meta">
+        В гидратацию идёт только вода из порции: в 500 мл кофе с молоком её ~475 мл, в супе ~90%. Пусто у напитка — посчитаю как объём минус БЖУ.
+      </div>
       {error && <div className="detail-box error">{error}</div>}
       <button type="submit" className="btn-primary wide" disabled={busy}>
         {busy ? "Сохраняю…" : submitLabel}

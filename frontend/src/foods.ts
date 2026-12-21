@@ -13,6 +13,7 @@ export function toPreset(food: PresetDraft | JournalFood): PresetDraft {
     fat: food.fat,
     carbs: food.carbs,
     fiber: food.fiber,
+    water_ml: food.water_ml ?? null,
   };
 }
 

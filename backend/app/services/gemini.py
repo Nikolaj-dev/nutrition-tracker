@@ -36,9 +36,10 @@ ENTRY_SCHEMA = {
         "fat_100g": {"type": "NUMBER"},
         "carbs_100g": {"type": "NUMBER"},
         "fiber_100g": {"type": "NUMBER"},
+        "water_pct": {"type": "NUMBER", "description": "сколько процентов порции составляет вода, которая увлажняет организм"},
         "uncertainty_pct": {"type": "NUMBER", "description": "погрешность оценки порции и состава, %"},
     },
-    "required": ["entry_type", "item_name", "amount_text", "time", "grams_est", *PER_100, "uncertainty_pct"],
+    "required": ["entry_type", "item_name", "amount_text", "time", "grams_est", *PER_100, "water_pct", "uncertainty_pct"],
 }
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -58,6 +59,7 @@ INSTRUCTION = """Ты — ассистент дневника питания Ane
 - grams_est: вес порции в граммах (для напитков — мл). Если вес не назван, оцени по типичной порции или по фото: 1 яйцо ≈ 55 г, кусочек сахара ≈ 5 г, чайная ложка ≈ 5 г, столовая ≈ 15 г.
 - kcal_100g, protein_100g, fat_100g, carbs_100g, fiber_100g — состав на 100 г продукта по справочникам (USDA, Скурихин) именно в готовом виде: отварная гречка, а не сухая крупа. Если способ приготовления не назван, бери самый обычный.
 - Состав на 100 г должен сходиться: 4×Б + 9×Ж + 4×У ≈ kcal_100g.
+- water_pct — доля воды в порции по справочникам, она идёт в дневную гидратацию: вода 100, чай и чёрный кофе 99, газировка 89–90, молоко 87–89, кефир 88–89, сок 85–88, пиво 92 (алкоголь не учитывай), суп и бульон 85–95, арбуз и огурец 92–95. Для крепкого алкоголя (вино, водка, коньяк) и для остальной еды — 0.
 - Если продукт есть в личном справочнике пользователя — используй точно такое же название и его состав.
 - uncertainty_pct — честная погрешность в процентах: точный вес и простой продукт — 5–10, оценка порции на глаз — 15–30, сложное блюдо по фото — 30–50.
 - amount_text — коротко, как в меню: "~250 г", "1 кружка 300 мл", "2 шт".
@@ -88,6 +90,7 @@ class Reference:
     fat: float
     carbs: float
     fiber: float
+    water_ml: float | None = None
 
 
 @dataclass
@@ -205,6 +208,10 @@ def parse_response(body: dict, day: date, fallback_time: datetime, references: l
         grams = number(item, "grams_est", 100000)
         reference = known.get(name_key(name))
         totals, source = portion(item, grams, reference)
+        if reference is not None and reference.water_ml is not None:
+            totals["water_ml"] = round(reference.water_ml * grams / reference.grams, 1)
+        else:
+            totals["water_ml"] = round(grams * number(item, "water_pct", 100) / 100, 1)
         try:
             entries.append(
                 EntryCreate(
@@ -385,51 +392,52 @@ async def check_connection() -> dict:
     return {"ok": ok, "status": response.status_code, "elapsed_ms": round(elapsed), "message": message}
 
 
-TITLES_SCHEMA = {
-    "type": "ARRAY",
-    "items": {
-        "type": "OBJECT",
-        "properties": {"name": {"type": "STRING"}, "title": {"type": "STRING"}},
-        "required": ["name", "title"],
-    },
-}
-TITLES_INSTRUCTION = """Для каждого продукта или блюда из списка назови точное название статьи английской Википедии, главная картинка которой лучше всего показывает этот продукт.
-Примеры: «Сахар» → «Sugar», «Молоко 2.5%» → «Milk», «Римская пицца» → «Roman pizza», «Хлеб серый» → «Rye bread», «Колбаса» → «Sausage», «Гречка» → «Buckwheat».
-Если точной статьи нет, бери ближайшую общую. name повторяй в точности как во входном списке."""
+ICONS_INSTRUCTION = """Для каждого продукта или блюда из списка выбери одну мультяшную иконку из допустимых, которая лучше всего его изображает.
+Примеры: «Кофе» → hot-beverage, «Чай» → teacup-without-handle, «Молоко 2.5%» → glass-of-milk, «Кефир» → glass-of-milk, «Сок» → beverage-box, «Вода» → cup-with-straw, «Гречка» → cooked-rice, «Курица» → poultry-leg, «Говядина» → cut-of-meat, «Сыр» → cheese-wedge, «Хлеб серый» → bread, «Борщ» → pot-of-food, «Колбаса» → hot-dog, «Творог» → bowl-with-spoon, «Шоколад» → chocolate-bar, «Сахар» → candy, «Мёд» → honey-pot, «Масло сливочное» → butter, «Соль» → salt.
+Если точной иконки нет — бери ближайшую по смыслу. name повторяй в точности как во входном списке."""
 
 
-async def wiki_titles(names: list[str]) -> dict[str, str]:
-    """English Wikipedia article titles for product photos, one request for the whole batch."""
+async def pick_icons(names: list[str], icons: list[str] | tuple[str, ...]) -> dict[str, str]:
+    """Picks an illustration name for each product from a fixed icon set, one request for the whole batch."""
     if not configured() or not names:
         return {}
     url, headers = endpoint()
-    request = {
-        "system_instruction": {"parts": [{"text": TITLES_INSTRUCTION}]},
-        "contents": [{"role": "user", "parts": [{"text": "\n".join(names)}]}],
-        "generationConfig": {"responseMimeType": "application/json", "responseSchema": TITLES_SCHEMA, "temperature": 0},
+    schema = {
+        "type": "ARRAY",
+        "items": {
+            "type": "OBJECT",
+            "properties": {"name": {"type": "STRING"}, "icon": {"type": "STRING"}},
+            "required": ["name", "icon"],
+        },
     }
-    context = {"Задача": "статьи Википедии для фото продуктов", "Продуктов": len(names)}
+    # An enum this long is rejected as "too much branching", so the list goes into the prompt and answers are filtered here.
+    request = {
+        "system_instruction": {"parts": [{"text": f"{ICONS_INSTRUCTION}\nДопустимые иконки (icon — строго одно слово из списка): {' '.join(icons)}"}]},
+        "contents": [{"role": "user", "parts": [{"text": "\n".join(names)}]}],
+        "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0},
+    }
+    context = {"Задача": "картинки продуктов", "Продуктов": len(names)}
     response, elapsed = await post(url, headers, request, "generateContent", context)
     if response.status_code != 200:
         message = upstream_error(response)
-        log_event("gemini", "error", f"Подбор фото: Gemini ответил {response.status_code}", message, context, elapsed)
+        log_event("gemini", "error", f"Подбор картинок: Gemini ответил {response.status_code}", message, context, elapsed)
         raise GeminiError(message)
     body = response.json()
     try:
         text = "".join(part.get("text", "") for part in body["candidates"][0]["content"]["parts"] if not part.get("thought"))
-        pairs = {str(item["name"]): str(item["title"]).strip() for item in json.loads(text) if str(item.get("title", "")).strip()}
+        pairs = {str(item["name"]): str(item["icon"]) for item in json.loads(text) if str(item.get("icon")) in icons}
     except (KeyError, IndexError, TypeError, ValueError) as exc:
-        log_event("gemini", "error", "Подбор фото: некорректный ответ", str(exc)[:300], context, elapsed)
-        raise GeminiError("Gemini вернул некорректный список статей") from exc
+        log_event("gemini", "error", "Подбор картинок: некорректный ответ", str(exc)[:300], context, elapsed)
+        raise GeminiError("Gemini вернул некорректный список иконок") from exc
     usage = body.get("usageMetadata") or {}
     log_event(
         "gemini",
         "info",
-        f"Подобраны статьи для фото: {len(pairs)}",
+        f"Подобраны картинки: {len(pairs)}",
         "",
         {
             **context,
-            "Соответствия": [f"{name} → {title}" for name, title in pairs.items()],
+            "Соответствия": [f"{name} → {icon}" for name, icon in pairs.items()],
             "Токены: запрос / ответ": f"{usage.get('promptTokenCount', 0)} / {usage.get('candidatesTokenCount', 0)}",
             "_tokens": int(usage.get("totalTokenCount") or 0),
         },

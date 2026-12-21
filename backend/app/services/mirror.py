@@ -8,13 +8,13 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.timeutil import month_cluster, now_tz, week_cluster
 from app.db.backup import BackupDocument, BackupSessionLocal, DailyMirror
-from app.db.models import NutritionEntry, Preset, UserSettings, WaterLog, WeightLog
+from app.db.models import NutritionEntry, Preset, Product, UserSettings, WaterLog, WeightLog
 from app.db.session import SessionLocal, dev_mode
 from app.schemas.nutrition import EntryIn, PresetCreate
 from app.services import catalog
 from app.services.applog import error_details, log_event
 from app.services.backup import TARGET_KEYS, build_daily_backup, preset_document, settings_document
-from app.services.gdrive import DriveBackup
+from app.services.gdrive import DriveBackup, inbox_payload
 from app.services.json_import import assign_missing_ids, parse_entries
 from app.services.repository import (
     add_log,
@@ -58,10 +58,19 @@ def clip(text: str) -> str:
     return " ".join(str(text).split())[:2000]
 
 
+@dataclass
+class InboxStatus:
+    checked_at: datetime | None = None
+    error: str = ""
+    imported_total: int = 0
+    reported: set[str] = field(default_factory=set)
+
+
 class MirrorService:
     def __init__(self, drive: DriveBackup | None = None) -> None:
         self.lock = asyncio.Lock()
         self.drive = drive
+        self.inbox = InboxStatus()
 
     async def _log(self, sync_type: str, status: str, items_processed: int, details: str) -> None:
         if not dev_mode.get():
@@ -152,6 +161,51 @@ class MirrorService:
                 result.details += f" Резервная база не обновлена: {backup.details}"
         return result
 
+    async def import_inbox(self) -> MirrorResult:
+        """Imports notes Gemini left on Drive and trashes each one that made it into the database."""
+        if dev_mode.get():
+            return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
+        if self.drive is None or not self.drive.enabled:
+            return MirrorResult("error", 0, "Google Drive не настроен на сервере")
+        self.inbox.checked_at = now_tz()
+        try:
+            notes = await self.drive.client.inbox()
+        except Exception as exc:
+            self.inbox.error = clip(f"Не удалось прочитать Drive: {exc}")[:300]
+            return MirrorResult("error", 0, self.inbox.error)
+        imported, files, failed, dates = 0, 0, [], set()
+        for note in notes:
+            payload = inbox_payload(note.text, require_marker=not note.in_folder)
+            if payload is None:
+                continue
+            try:
+                result = await self.import_text(payload)
+            except ValueError as exc:
+                failed.append(f"{note.name}: {exc}")
+                if note.version not in self.inbox.reported:
+                    self.inbox.reported.add(note.version)
+                    log_event("app", "warning", f"Инбокс Drive: не разобрал «{note.name}»", clip(str(exc))[:300], {"Что делать": "Исправьте файл — он останется в папке до успешного импорта"})
+                continue
+            try:
+                await self.drive.client.trash(note.id)
+            except Exception as exc:
+                log_event("app", "warning", f"Инбокс Drive: не удалил «{note.name}»", str(exc)[:300])
+            imported += result.items_processed
+            files += 1
+            dates.update(result.dates)
+        details = f"Файлов импортировано: {files}, записей: {imported}." + (f" С ошибкой: {len(failed)}." if failed else "")
+        self.inbox.error = clip("; ".join(failed))[:300] if failed else ""
+        self.inbox.imported_total += imported
+        if files:
+            log_event("app", "info", f"Инбокс Drive: записей — {imported}", details)
+        return MirrorResult("error" if failed else "success", imported, details, sorted(dates))
+
+    async def scheduled_inbox(self) -> None:
+        try:
+            await self.import_inbox()
+        except Exception as exc:
+            log_event("app", "error", "Проверка инбокса Drive упала", str(exc)[:300], error_details(exc))
+
     async def mirror_stats(self) -> tuple[int, datetime | None]:
         if dev_mode.get():
             return 0, None
@@ -179,6 +233,7 @@ class MirrorService:
                 documents = {
                     "settings": settings_document(settings),
                     "presets": [preset_document(preset) for preset in await all_presets(session)],
+                    "products": catalog.products_document(list(await session.scalars(select(Product)))),
                 }
             if self.drive is not None and to_drive:
                 self.drive.enqueue(payloads, documents)
@@ -258,6 +313,7 @@ class MirrorService:
                         preset = PresetCreate.model_validate(item)
                         session.add(Preset(**preset.model_dump(), created_at=now))
                 await apply_settings(session, documents.get("settings"), days)
+                await catalog.apply_document(session, documents.get("products"))
                 await session.commit()
         except Exception as exc:
             return MirrorResult("error", 0, clip(f"Не удалось записать восстановленные данные: {exc}"))

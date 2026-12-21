@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { Shared } from "../App";
 import { api, isDevMode, messageOf } from "../api";
-import { dayMonth, formatTime, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
+import { OVER_COLOR, dayMonth, formatTime, hpColor, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
 import { ACHIEVEMENT_COUNT, achievement, balanceColor, daysLabel, heroLevel, heroRank, unlockedCount } from "../game";
 import { entryFromFood } from "../foods";
+import { SYNCED_EVENT } from "../offline";
 import type { Dashboard, Entry, EntryDraft, JournalFood, Preset, PresetDraft } from "../types";
 import { Icon } from "./Icons";
 import { NutritionForm, type Nutrition } from "./NutritionForm";
@@ -16,6 +17,17 @@ const CIRC = 2 * Math.PI * R;
 const WATER_STEP = 300;
 const DAY_CLOSES_AT_HOUR = 21;
 const CRITICAL_SHORTFALL = 0.7;
+
+const RING_SEGMENTS = 72;
+
+/** [start, length] fractions of the circle up to the progress, so each piece can take its own colour. */
+function ringSegments(ratio: number): [number, number][] {
+  const end = Math.max(0, Math.min(1, ratio));
+  const step = 1 / RING_SEGMENTS;
+  const pieces: [number, number][] = [];
+  for (let start = 0; start < end - 1e-9; start += step) pieces.push([start, Math.min(step, end - start)]);
+  return pieces;
+}
 
 type SheetState = { kind: "preset" } | { kind: "manual" } | { kind: "edit"; entry: Entry } | null;
 type Props = Shared & { addIntent: boolean; clearAddIntent: () => void };
@@ -35,14 +47,16 @@ function toEntryDraft(value: Nutrition, day: string): EntryDraft {
     fat: value.fat,
     carbs: value.carbs,
     fiber: value.fiber,
+    water_ml: value.water_ml,
   };
 }
 
 function withoutEntry(data: Dashboard, entry: Entry | undefined): Dashboard {
   if (!entry) return data;
-  const liquid = entry.entry_type === "drink" ? entry.grams_est : 0;
+  const liquid = entry.water_ml ?? 0;
   return {
     ...data,
+    drinks_ml: data.drinks_ml - liquid,
     entries: data.entries.filter((item) => item.id !== entry.id),
     eaten_calories: data.eaten_calories - entry.calories,
     calories_dev: data.calories_dev - entry.calories_dev,
@@ -96,6 +110,9 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
 
   useEffect(() => {
     void load(date);
+    const reload = () => void load(date);
+    window.addEventListener(SYNCED_EVENT, reload);
+    return () => window.removeEventListener(SYNCED_EVENT, reload);
   }, [date]);
 
   useEffect(() => {
@@ -155,7 +172,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     deferDelete(
       `«${entry.item_name}» удалено`,
       async () => {
-        await api.deleteEntry(entry.id);
+        await api.deleteEntry(entry.id, entry.consumed_date, entry.item_name);
         await load(date);
         setHiddenId(null);
       },
@@ -198,7 +215,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   const kcalMin = goals.calorie_corridor_min;
   const hp = view.eaten_calories;
   const ratio = kcal > 0 ? hp / kcal : 0;
-  const color = balanceColor(hp, kcal);
+  const color = balanceColor(hp, kcal, kcalMin);
   const corridorStart = kcal > 0 ? Math.min(1, kcalMin / kcal) : 1;
   const corridorAngle = corridorStart * 2 * Math.PI;
   const water = view.liquid_ml;
@@ -237,14 +254,6 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
           </div>
           <div className="rune-ring-inner" />
           <svg className="orb-svg" viewBox="0 0 180 180">
-            <defs>
-              <linearGradient id="hpGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#a82328" />
-                <stop offset="45%" stopColor="#e06a3b" />
-                <stop offset="78%" stopColor="#e5b832" />
-                <stop offset="100%" stopColor="#7be06c" />
-              </linearGradient>
-            </defs>
             <circle cx="90" cy="90" r={R} fill="#0f1218" stroke="rgba(168,134,84,0.35)" strokeWidth="2" />
             <circle cx="90" cy="90" r={R} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="8" />
             <circle
@@ -257,18 +266,24 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
               transform="rotate(-90 90 90)"
               strokeDasharray={`0 ${CIRC * corridorStart} ${CIRC * (1 - corridorStart)} ${CIRC}`}
             />
-            <circle
-              cx="90"
-              cy="90"
-              r={R}
-              fill="none"
-              stroke={hp > kcal ? "#c94a3d" : "url(#hpGrad)"}
-              strokeWidth="8"
-              strokeLinecap="round"
-              transform="rotate(-90 90 90)"
-              strokeDasharray={CIRC}
-              strokeDashoffset={CIRC * (1 - Math.min(1, ratio))}
-            />
+            {hp > kcal ? (
+              <circle cx="90" cy="90" r={R} fill="none" stroke={OVER_COLOR} strokeWidth="8" />
+            ) : (
+              ringSegments(ratio).map(([start, length]) => (
+                <circle
+                  key={start}
+                  cx="90"
+                  cy="90"
+                  r={R}
+                  fill="none"
+                  stroke={hpColor(start + length / 2, corridorStart)}
+                  strokeWidth="8"
+                  transform="rotate(-90 90 90)"
+                  strokeDasharray={`${CIRC * length + 0.6} ${CIRC}`}
+                  strokeDashoffset={-CIRC * start}
+                />
+              ))
+            )}
             <line
               x1={90 + (R - 7) * Math.sin(corridorAngle)}
               y1={90 - (R - 7) * Math.cos(corridorAngle)}
@@ -295,13 +310,10 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
 
         <div className="water-box">
           <div className="water-top">
-            <div className="water-title">💧 Гидратация: <span>{ru(water)} / {ru(waterGoal)} мл</span></div>
-            <div className="water-btns">
-              <button type="button" className="w-btn" disabled={view.water_extra_ml <= 0} onClick={() => void changeWater(-WATER_STEP)}>
-                −{WATER_STEP} мл
-              </button>
-              <button type="button" className="w-btn" onClick={() => void changeWater(WATER_STEP)}>+{WATER_STEP} мл</button>
-            </div>
+            <span className="water-title">💧 Гидратация</span>
+            <span className="water-value">
+              {ru(water)} <span>/ {ru(waterGoal)} мл</span>
+            </span>
           </div>
           <div className="water-track">
             <div className="water-fill" style={{ width: `${Math.min(100, waterPct)}%` }} />
@@ -310,6 +322,15 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
             {water >= waterGoal ? <span className="done">✓ Цель выполнена!</span> : <span>Осталось: {ru(waterGoal - water)} мл</span>}
             <span>{waterPct}%</span>
           </div>
+          <div className="water-btns">
+            <button type="button" className="w-btn" disabled={view.water_extra_ml <= 0} onClick={() => void changeWater(-WATER_STEP)}>
+              −{WATER_STEP} мл
+            </button>
+            <button type="button" className="w-btn" onClick={() => void changeWater(WATER_STEP)}>
+              +{WATER_STEP} мл
+            </button>
+          </div>
+          {view.drinks_ml > 0 && <div className="water-note">из напитков и еды: {ru(view.drinks_ml)} мл, налито вручную: {ru(view.water_extra_ml)} мл</div>}
         </div>
       </div>
 
@@ -340,7 +361,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
         <div>
           <div className="ach-strip-title">🏆 Ачивки баланса · {unlocked} из {ACHIEVEMENT_COUNT}</div>
           <div className="ach-strip-sub">
-            {upcoming ? `Следующая: «${upcoming.title}» — ${upcoming.desc.toLowerCase()}` : "Все 365 открыты — вы легенда"}
+            {upcoming ? `Следующая: ${upcoming.title} — ${upcoming.desc}` : "Все 365 дней открыты"}
             {view.best_streak > view.streak ? ` • рекорд ${daysLabel(view.best_streak)}` : ""}
           </div>
         </div>
@@ -387,6 +408,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
               <div className="item-meta">
                 {ru(entry.calories)} HP <span className="dev-tag">±{ru(entry.calories_dev)}</span> • Б {ru(entry.protein, 1)} · Ж {ru(entry.fat, 1)} · У{" "}
                 {ru(entry.carbs, 1)} · Кл {ru(entry.fiber, 1)}
+                {entry.water_ml > 0 && ` • 💧 ${ru(entry.water_ml)} мл`}
               </div>
             </div>
             <span className="item-chevron"><Icon name="chevron" size={16} /></span>

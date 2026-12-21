@@ -1,4 +1,4 @@
-import { hpColor } from "./format";
+import { OVER_COLOR, hpColor } from "./format";
 
 export const ACHIEVEMENT_COUNT = 365;
 
@@ -13,34 +13,19 @@ const TIERS: Tier[] = [
   { name: "Мифрил", color: "#7fd6e8" },
 ];
 
-// 73 phrases × 5 tiers = 365 unique names, one per day of an unbroken streak.
-const PHRASES = [
-  "Искра баланса", "Тропа равновесия", "Руна рассвета", "Печать умеренности", "Знак спокойствия", "Свиток порядка",
-  "Компас меры", "Щит воли", "Ключ гармонии", "Перо летописца", "Фонарь дозора", "Чаша меры", "Кольцо выдержки",
-  "Плащ странника", "Звезда пути", "Песочные часы", "Талисман ветра", "Кристалл ясности", "Посох терпения",
-  "Страница хроники", "Медальон стойкости", "Огонь очага", "Тетива дисциплины", "Карта земель", "Корона рассудка",
-  "Ветер перемен", "Лист анемона", "Камень основы", "Мост через бурю", "Светильник мудрости", "Клинок решимости",
-  "Венец утра", "Шёпот ветра", "Сердце равновесия", "Росток привычки", "Голос разума", "Зеркало воли", "Крыло сокола",
-  "Гимн режиму", "Тайна меры", "Отблеск зари", "Страж ворот", "Пламя упорства", "Узор судьбы", "Колокол полудня",
-  "Летопись дней", "Вершина холма", "Родник силы", "Лунный серп", "Солнечный диск", "Гербовая печать", "Тихая гавань",
-  "Путеводная нить", "Дыхание гор", "Северное сияние", "Янтарная капля", "Дубовый лист", "Звёздный ключ", "Верный курс",
-  "Небесный свод", "Горный перевал", "Морской прилив", "Лесная тропа", "Полярная звезда", "Тихий рассвет",
-  "Ясный горизонт", "Тёплый очаг", "Ровный пульс", "Спокойный шторм", "Мерный шаг", "Живой родник", "Вечный огонь",
-  "Сила привычки",
-];
-
-const MILESTONES: Record<number, { title: string; emoji: string; span: string }> = {
-  1: { title: "Первый баланс", emoji: "🌱", span: "Первый день" },
-  3: { title: "Ритм AnemoBook", emoji: "🔥", span: "3 дня подряд" },
-  5: { title: "Пять огней", emoji: "✋", span: "5 дней подряд" },
-  7: { title: "Неделя равновесия", emoji: "🗓️", span: "Неделя подряд" },
-  14: { title: "Две недели стойкости", emoji: "🛡️", span: "Две недели подряд" },
-  30: { title: "Месяц дисциплины", emoji: "🌙", span: "Месяц подряд" },
-  60: { title: "Два месяца силы", emoji: "⚔️", span: "Два месяца подряд" },
-  90: { title: "Сезон баланса", emoji: "🍂", span: "Три месяца подряд" },
-  120: { title: "Четыре месяца огранки", emoji: "💎", span: "Четыре месяца подряд" },
-  180: { title: "Полгода гармонии", emoji: "👑", span: "Полгода подряд" },
-  365: { title: "Легенда AnemoBook", emoji: "🌀", span: "Целый год подряд" },
+// Days of a streak worth a highlight; the label says the span in plain words.
+const MILESTONES: Record<number, { emoji: string; span: string }> = {
+  1: { emoji: "🌱", span: "первый день" },
+  3: { emoji: "🔥", span: "3 дня" },
+  5: { emoji: "✋", span: "5 дней" },
+  7: { emoji: "🗓️", span: "неделя" },
+  14: { emoji: "🛡️", span: "две недели" },
+  30: { emoji: "🌙", span: "месяц" },
+  60: { emoji: "⚔️", span: "два месяца" },
+  90: { emoji: "🍂", span: "три месяца" },
+  120: { emoji: "💎", span: "четыре месяца" },
+  180: { emoji: "👑", span: "полгода" },
+  365: { emoji: "🌀", span: "год" },
 };
 
 export const MILESTONE_DAYS = Object.keys(MILESTONES).map(Number);
@@ -67,12 +52,11 @@ export function daysLabel(n: number): string {
 }
 
 export function achievement(n: number): Achievement {
-  const tier = TIERS[Math.floor((n - 1) / PHRASES.length)];
+  const tier = TIERS[Math.min(TIERS.length - 1, Math.floor(((n - 1) * TIERS.length) / ACHIEVEMENT_COUNT))];
   const milestone = MILESTONES[n];
-  if (milestone) {
-    return { n, title: milestone.title, desc: `${milestone.span} в зелёной зоне`, emoji: milestone.emoji, major: true, tier };
-  }
-  return { n, title: `${PHRASES[(n - 1) % PHRASES.length]} · ${tier.name}`, desc: `${daysLabel(n)} подряд в зелёной зоне`, emoji: "✦", major: false, tier };
+  const desc = `${daysLabel(n)} подряд в зелёной зоне`;
+  if (milestone) return { n, title: `День ${n} · ${milestone.span}`, desc, emoji: milestone.emoji, major: true, tier };
+  return { n, title: `День ${n}`, desc, emoji: "✦", major: false, tier };
 }
 
 export const ACHIEVEMENTS: Achievement[] = Array.from({ length: ACHIEVEMENT_COUNT }, (_, index) => achievement(index + 1));
@@ -104,7 +88,7 @@ export function calorieZone(hp: number, corridorMin: number, limit: number): Cal
   return hp >= corridorMin ? "norm" : "under";
 }
 
-export function balanceColor(hp: number, kcal: number): string {
-  if (kcal > 0 && hp > kcal) return "#c94a3d";
-  return hpColor(kcal > 0 ? hp / kcal : 0);
+export function balanceColor(hp: number, kcal: number, corridorMin = kcal * 0.9): string {
+  if (kcal > 0 && hp > kcal) return OVER_COLOR;
+  return hpColor(kcal > 0 ? hp / kcal : 0, kcal > 0 ? corridorMin / kcal : 1);
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AUTH_REQUIRED, api, isDevMode, messageOf } from "./api";
+import { AUTH_REQUIRED, api, isDevMode, messageOf, startSync } from "./api";
+import { NETWORK_EVENT, type NetworkState, SYNCED_EVENT, networkState } from "./offline";
 import { todayKey } from "./format";
 import type { SettingsSection, Tab } from "./types";
 import { AnalyticsTab } from "./components/AnalyticsTab";
@@ -76,6 +77,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
   const [toastText, setToastText] = useState("");
   const [toastShown, setToastShown] = useState(false);
   const [snack, setSnack] = useState<Snack | null>(null);
+  const [network, setNetwork] = useState<NetworkState>(networkState);
   const toastTimer = useRef<number>();
   const pending = useRef<PendingDelete | null>(null);
   const returnTab = useRef<Tab>("journal");
@@ -116,6 +118,19 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
   }
 
   useEffect(() => {
+    const onNetwork = (event: Event) => setNetwork((event as CustomEvent<NetworkState>).detail);
+    const onSynced = (event: Event) => toast(`☁️ Синхронизировано изменений: ${(event as CustomEvent<number>).detail}`);
+    window.addEventListener(NETWORK_EVENT, onNetwork);
+    window.addEventListener(SYNCED_EVENT, onSynced);
+    const stop = startSync(toast);
+    return () => {
+      stop();
+      window.removeEventListener(NETWORK_EVENT, onNetwork);
+      window.removeEventListener(SYNCED_EVENT, onSynced);
+    };
+  }, []);
+
+  useEffect(() => {
     const onHide = () => document.visibilityState === "hidden" && flushDelete();
     document.addEventListener("visibilitychange", onHide);
     return () => document.removeEventListener("visibilitychange", onHide);
@@ -151,6 +166,12 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
       {isDevMode() && (
         <div className="dev-flag" aria-label="DEV-режим: тестовые данные">
           <span>DEV · тестовые данные</span>
+        </div>
+      )}
+      {(network.offline || network.pending > 0) && (
+        <div className={`net-flag${network.offline ? " offline" : ""}`} role="status">
+          {network.offline ? "Нет связи с сервером — показываю сохранённое" : "Синхронизирую…"}
+          {network.pending > 0 && ` · в очереди: ${network.pending}`}
         </div>
       )}
       <div className={`toast${toastShown ? " show" : ""}`}>{toastText}</div>

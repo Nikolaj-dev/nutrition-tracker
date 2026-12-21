@@ -1,10 +1,10 @@
 from datetime import date, datetime
 
 from app.core.timeutil import iso_seconds, month_cluster, num, week_cluster
-from app.services.calculator import summarize
+from app.services.calculator import entry_water, summarize
 from app.services.ids import entry_sort_key
 
-BACKUP_VERSION = "2.0"
+BACKUP_VERSION = "2.1"
 TARGET_KEYS = (
     "daily_calorie_target",
     "calorie_corridor_min",
@@ -32,6 +32,7 @@ def canonical_entry(entry) -> dict:
         "fat": num(entry.fat),
         "carbs": num(entry.carbs),
         "fiber": num(getattr(entry, "fiber", 0) or 0),
+        "water_ml": num(entry_water(entry)),
     }
 
 
@@ -55,6 +56,7 @@ def preset_document(preset) -> dict:
         "fat": num(preset.fat),
         "carbs": num(preset.carbs),
         "fiber": num(preset.fiber),
+        "water_ml": num(preset.water_ml) if getattr(preset, "water_ml", None) is not None else None,
     }
 
 

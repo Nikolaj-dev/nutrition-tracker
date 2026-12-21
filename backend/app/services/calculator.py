@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 from app.core.timeutil import KCAL_PER_KG_FAT, num
+from app.schemas.nutrition import default_water
 
 
 def zone_for(eaten: float, target: int) -> str:
@@ -18,9 +19,16 @@ def in_norm(calories: float, corridor_min: int, target: int) -> bool:
     return corridor_min <= calories <= target
 
 
+def entry_water(entry) -> float:
+    water = getattr(entry, "water_ml", None)
+    if water is not None:
+        return float(water)
+    return default_water(entry.entry_type, entry.grams_est, entry.protein, entry.fat, entry.carbs, getattr(entry, "fiber", 0) or 0)
+
+
 def summarize(entries: list, calorie_target: int, maintenance_calories: int, water_extra_ml: int = 0) -> dict:
     calories = sum(entry.calories for entry in entries)
-    drinks = sum(entry.grams_est for entry in entries if entry.entry_type == "drink")
+    drinks = sum(entry_water(entry) for entry in entries)
     return {
         "total_calories": num(calories),
         "total_calories_dev": num(sum(getattr(entry, "calories_dev", 0) or 0 for entry in entries)),

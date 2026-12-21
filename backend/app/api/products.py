@@ -12,10 +12,11 @@ from app.core.timeutil import now_tz
 from app.db.models import NutritionEntry, Product
 from app.db.session import MainSessionLocal, get_session
 from app.services import catalog
-from app.services.product_images import MAX_BYTES, finder, sniff
+from app.services.product_images import finder, sniff
 
 router = APIRouter()
 
+MAX_BYTES = 2_000_000
 MAX_UPLOAD_BASE64 = MAX_BYTES * 4 // 3 + 4
 
 
@@ -67,7 +68,7 @@ async def list_products(session: AsyncSession = Depends(get_session)):
                 "entry_type": product.entry_type,
                 "aliases": product.aliases,
                 "image_source": product.image_source,
-                "wiki_title": product.wiki_title,
+                "image_ref": product.image_ref,
                 "uses": uses,
                 "last_date": last.isoformat() if last else None,
             }
@@ -88,7 +89,7 @@ async def product_image(request: Request, name: str = Query(min_length=1, max_le
     if not data:
         return Response(status_code=404)
     etag = f'"{hashlib.sha1(data).hexdigest()[:16]}"'
-    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     return Response(content=data, media_type=mime_type, headers=headers)
@@ -127,9 +128,9 @@ async def search_product_image(name: str = Query(min_length=1, max_length=300)):
         product = await main_product(session, name)
         if product.image_source == "user":
             raise HTTPException(status_code=409, detail="У продукта ваше фото — сначала удалите его")
-        product.image, product.image_type, product.image_source, product.wiki_title = None, "", "", ""
+        product.image, product.image_type, product.image_source, product.image_ref = None, "", "", ""
         await session.commit()
-        target = (product.id, product.name, "")
+        target = (product.id, product.name, product.entry_type, "")
     found = await finder.search([target])
     return {"found": bool(found)}
 

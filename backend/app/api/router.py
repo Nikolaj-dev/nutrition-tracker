@@ -17,6 +17,7 @@ from app.services.dev_seed import SEED_DAYS, reseed
 from app.services.frequent import frequent_foods
 from app.services.ids import allocate_entry_id
 from app.services.repository import (
+    add_water,
     all_presets,
     all_weights,
     calories_by_day,
@@ -26,7 +27,6 @@ from app.services.repository import (
     ensure_settings,
     latest_log,
     recent_logs,
-    set_water_extra,
     sync_current_weight,
     taken_ids_for,
     upsert_entry,
@@ -212,6 +212,8 @@ def entry_raw(body: EntryCreate, default_recorded: datetime) -> dict:
     if recorded.date() != consumed:
         recorded = datetime.combine(consumed, recorded.time(), tzinfo=ZONE)
     raw = body.model_dump(mode="json", exclude={"recorded_at", "consumed_date"})
+    if raw.get("client_id") is None:
+        raw.pop("client_id", None)
     raw["recorded_at"] = iso_seconds(recorded)
     raw["consumed_date"] = consumed.isoformat()
     return raw
@@ -222,11 +224,17 @@ async def canonical(session: AsyncSession, body: EntryCreate) -> EntryCreate:
 
 
 async def create_entry_row(session: AsyncSession, body: EntryCreate) -> dict:
+    if body.client_id:
+        existing = await session.scalar(
+            select(NutritionEntry).where(NutritionEntry.raw_json["client_id"].astext == body.client_id).limit(1)
+        )
+        if existing is not None:
+            return canonical_entry(existing)
     body = await canonical(session, body)
     raw = entry_raw(body, now_tz())
     entry = EntryIn.model_validate(raw)
     entry.id = allocate_entry_id(entry.recorded_at, await taken_ids_for(session, [entry]))
-    raw = {"id": entry.id, **raw}
+    raw = {"id": entry.id, **raw, "water_ml": entry.water_ml}
     await upsert_entry(session, entry, raw)
     await session.commit()
     return raw
@@ -266,8 +274,7 @@ async def delete_entry(entry_id: str, request: Request, session: AsyncSession = 
 
 @router.post("/water")
 async def change_water(body: WaterDelta, request: Request, session: AsyncSession = Depends(get_session)):
-    current = await water_extra(session, body.date)
-    await set_water_extra(session, body.date, max(0, current + body.delta_ml))
+    await add_water(session, body.date, body.delta_ml)
     await session.commit()
     await mirror_of(request).push_dates([body.date])
     return await build_dashboard(session, body.date)
@@ -390,6 +397,12 @@ async def restore_all(request: Request):
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
+@router.post("/sync/inbox")
+async def sync_inbox(request: Request):
+    result = await mirror_of(request).import_inbox()
+    return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
+
+
 @router.post("/sync/restore-drive")
 async def restore_drive(request: Request):
     result = await mirror_of(request).restore_from_drive()
@@ -418,17 +431,23 @@ async def sync_status(request: Request, session: AsyncSession = Depends(get_sess
         "mirrored_days": mirrored_days,
         "entries_count": await count_entries(session),
         "recent_logs": [log_payload(row) for row in await recent_logs(session, 5)],
-        "drive": drive_payload(mirror_of(request).drive),
+        "drive": drive_payload(mirror_of(request).drive, mirror_of(request).inbox),
     }
 
 
-def drive_payload(drive) -> dict:
+def drive_payload(drive, inbox) -> dict:
+    inbox_state = {
+        "checked_at": iso_seconds(inbox.checked_at) if inbox.checked_at else None,
+        "error": inbox.error,
+        "imported_total": inbox.imported_total,
+    }
     if drive is None or not drive.enabled:
-        return {"enabled": False, "last_success_at": None, "last_error": "", "pending_days": 0}
+        return {"enabled": False, "last_success_at": None, "last_error": "", "pending_days": 0, "inbox": inbox_state}
     status = drive.status
     return {
         "enabled": True,
         "last_success_at": iso_seconds(status.last_success_at) if status.last_success_at else None,
         "last_error": status.last_error,
         "pending_days": status.pending_days,
+        "inbox": inbox_state,
     }

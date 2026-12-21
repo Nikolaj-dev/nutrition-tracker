@@ -69,7 +69,7 @@ async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depe
     note = gemini.context_note(day, now, dashboard["targets"], eaten)
     image = gemini.ChatImage(body.image.mime_type, body.image.data) if body.image else None
     references = [
-        gemini.Reference(row.name, row.grams_est, row.calories, row.calories_dev, row.protein, row.fat, row.carbs, row.fiber)
+        gemini.Reference(row.name, row.grams_est, row.calories, row.calories_dev, row.protein, row.fat, row.carbs, row.fiber, row.water_ml)
         for row in await all_presets(session)
         if row.grams_est > 0
     ]

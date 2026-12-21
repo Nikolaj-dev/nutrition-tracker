@@ -1,6 +1,6 @@
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,7 @@ ENTRY_FIELDS = (
     "fat",
     "carbs",
     "fiber",
+    "water_ml",
 )
 
 
@@ -130,17 +131,16 @@ async def water_between(session: AsyncSession, start: date, end: date) -> dict[d
     return {row.day: row.extra_ml for row in rows}
 
 
-async def set_water_extra(session: AsyncSession, day: date, extra_ml: int) -> None:
-    row = await session.get(WaterLog, day)
-    if extra_ml <= 0:
-        if row is not None:
-            await session.delete(row)
-        return
-    if row is None:
-        session.add(WaterLog(day=day, extra_ml=extra_ml, updated_at=now_tz()))
-        return
-    row.extra_ml = extra_ml
-    row.updated_at = now_tz()
+async def add_water(session: AsyncSession, day: date, delta_ml: int) -> None:
+    """One atomic statement, so two quick taps can't both try to create the day's row."""
+    statement = pg_insert(WaterLog).values(day=day, extra_ml=max(0, delta_ml), updated_at=now_tz())
+    await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[WaterLog.day],
+            set_={"extra_ml": func.greatest(0, WaterLog.extra_ml + delta_ml), "updated_at": statement.excluded.updated_at},
+        )
+    )
+    await session.execute(delete(WaterLog).where(WaterLog.day == day, WaterLog.extra_ml <= 0))
 
 
 async def weight_on(session: AsyncSession, day: date) -> float | None:

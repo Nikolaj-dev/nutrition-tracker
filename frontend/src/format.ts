@@ -93,11 +93,28 @@ export function ru(value: number, digits = 0): string {
   return value.toLocaleString("ru-RU", { maximumFractionDigits: digits });
 }
 
-export function hpColor(pct: number): string {
-  if (pct < 0.45) return "#c94a3d";
-  if (pct < 0.75) return "#e06a3b";
-  if (pct < 0.92) return "#e5b832";
-  return "#7be06c";
+export const OVER_COLOR = "#9b1b30";
+const HP_PALETTE: [number, [number, number, number]][] = [
+  [0, [211, 47, 47]],
+  [0.45, [245, 124, 0]],
+  [0.7, [251, 192, 45]],
+  [0.88, [156, 204, 101]],
+  [1, [127, 224, 138]],
+];
+
+/** Colour of a point on the way to the corridor: red → orange → yellow → salad → light green at the corridor start. */
+export function hpColor(pct: number, corridorStart = 0.9): string {
+  const t = Math.max(0, Math.min(1, corridorStart > 0 ? pct / corridorStart : 1));
+  const upper = HP_PALETTE.findIndex(([stop]) => stop >= t);
+  if (upper <= 0) return rgb(HP_PALETTE[0][1]);
+  const [startAt, from] = HP_PALETTE[upper - 1];
+  const [endAt, to] = HP_PALETTE[upper];
+  const k = (t - startAt) / (endAt - startAt);
+  return rgb(from.map((value, index) => value + (to[index] - value) * k) as [number, number, number]);
+}
+
+function rgb([r, g, b]: [number, number, number]): string {
+  return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
 }
 
 export function iconFor(name: string, type: EntryType): string {

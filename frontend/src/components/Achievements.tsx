@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ACHIEVEMENTS, ACHIEVEMENT_COUNT, MILESTONE_DAYS, achievement, daysLabel, heroRank, nextMilestone, unlockedCount } from "../game";
+import { ACHIEVEMENTS, ACHIEVEMENT_COUNT, MILESTONE_DAYS, achievement, daysLabel, nextMilestone, unlockedCount } from "../game";
 
 type Props = { streak: number; best: number };
 
@@ -28,10 +28,9 @@ export function Achievements({ streak, best }: Props) {
           </div>
           <div>
             <div className="ach-big">{unlocked}<span>/{ACHIEVEMENT_COUNT}</span></div>
-            <div className="ach-lbl">ачивок</div>
+            <div className="ach-lbl">дней открыто</div>
           </div>
         </div>
-        <div className="ach-rank">Ранг: {heroRank(streak)}</div>
         {next ? (
           <>
             <div className="ach-next">
@@ -43,7 +42,7 @@ export function Achievements({ streak, best }: Props) {
             </div>
           </>
         ) : (
-          <div className="ach-next">🌀 Год без перерыва — все вехи пройдены</div>
+          <div className="ach-next">🌀 Год без перерыва — все дни открыты</div>
         )}
         <div className="ach-rule">День засчитывается, когда HP в зелёной зоне. Пропуск или перебор обнуляет стрик, но открытые ачивки остаются.</div>
       </div>
@@ -72,7 +71,7 @@ export function Achievements({ streak, best }: Props) {
         <div className="ach-detail-body">
           <div className="ach-detail-title">{picked.title}</div>
           <div className="ach-detail-desc">
-            №{picked.n} · {picked.desc} · {picked.tier.name}
+            {picked.desc}
           </div>
           <div className="ach-detail-state">
             {pickedDone ? "✓ Получена" : `Осталось ${daysLabel(selected - streak)} без перерыва`}

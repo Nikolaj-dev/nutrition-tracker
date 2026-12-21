@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "rea
 import type { Shared } from "../App";
 import { api, isDevMode, messageOf, setDevMode } from "../api";
 import { formatStamp, ru, syncTypeLabel } from "../format";
+import { GEM_INSTRUCTION } from "../gemInstruction";
 import type { Settings, SettingsSection, SyncAction, SyncStatus } from "../types";
 import { Icon } from "./Icons";
 import { LogsScreen } from "./LogsScreen";
@@ -19,7 +20,8 @@ const SAMPLE = `{
   "protein": 1.4,
   "fat": 3.0,
   "carbs": 2.4,
-  "fiber": 0
+  "fiber": 0,
+  "water_ml": 44
 }`;
 
 type GoalKey = keyof Omit<Settings, "updated_at" | "current_weight_kg">;
@@ -234,6 +236,30 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
     }
   }
 
+  async function checkInbox() {
+    setBusy("inbox");
+    setReport(null);
+    try {
+      const result = await api.syncInbox();
+      setReport({ section: "inbox", ok: result.status === "success", text: result.details });
+      if (result.items_processed) toast(`Из Drive записано: ${result.items_processed}`);
+      await loadSystem();
+    } catch (reason) {
+      setReport({ section: "inbox", ok: false, text: messageOf(reason, "Не удалось проверить Drive") });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function copyInstruction() {
+    try {
+      await navigator.clipboard.writeText(GEM_INSTRUCTION);
+      toast("Инструкция скопирована");
+    } catch {
+      toast("Не удалось скопировать — выделите текст вручную");
+    }
+  }
+
   function runRestore(source: Restore) {
     setConfirmRestore(null);
     if (source === "drive") void runAction("restore-drive", api.restoreDrive, "История восстановлена с Google Drive", "Восстановление не выполнено");
@@ -267,6 +293,13 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
     : "коридор HP, вода, БЖУ";
   const backupSummary = devMode ? "в DEV-режиме не используются" : `база: ${backup.text} · Drive: ${drive.text}`;
   const logs = status?.recent_logs ?? [];
+  const inboxSummary = devMode
+    ? "в DEV-режиме не используется"
+    : !status?.drive.enabled
+      ? "Drive не настроен"
+      : status.drive.inbox.checked_at
+        ? `проверено ${formatStamp(status.drive.inbox.checked_at)}`
+        : "проверка раз в час";
 
   return (
     <section className="settings">
@@ -398,6 +431,25 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
         )}
       </Panel>
 
+      <Panel id="inbox" icon="✨" title="Gemini → Google Drive" hint={inboxSummary} open={open.has("inbox")} onToggle={() => toggle("inbox")}>
+        {reportFor("inbox")}
+        <div className="detail-box">
+          Пишите или шлите фото своему Gem в приложении Gemini — он ответит заметкой с маркером <b>ANEMOBOOK_IMPORT</b> и JSON. Под ответом нажмите{" "}
+          <b>«Поделиться» → «Экспорт в Документы»</b>: документ ляжет на ваш Google Диск. Раз в час (в :15) сервер находит такие документы и файлы в папке{" "}
+          <b>«AnemoBook Inbox»</b>, записывает еду в журнал и отправляет документ в корзину. Неразобранные файлы остаются на месте, ошибка — в журнале событий.
+        </div>
+        <div className="sys-row"><span>Последняя проверка</span><span>{status?.drive.inbox.checked_at ? formatStamp(status.drive.inbox.checked_at) : "ещё не было"}</span></div>
+        <div className="sys-row"><span>Импортировано с запуска сервера</span><span>{status?.drive.inbox.imported_total ?? 0}</span></div>
+        {status?.drive.inbox.error && <div className="field-error">{status.drive.inbox.error}</div>}
+        <button type="button" className="btn-primary wide" disabled={busy !== "" || devMode || !status?.drive.enabled} onClick={() => void checkInbox()}>
+          {busy === "inbox" ? "Проверяю Drive…" : "Проверить сейчас"}
+        </button>
+        <div className="sub-title">Инструкция для Gem</div>
+        <div className="item-meta">gemini.google.com → Gems → «Новый Gem» → вставьте текст в «Инструкции».</div>
+        <div className="code-box gem-box">{GEM_INSTRUCTION}</div>
+        <button type="button" className="btn-sm wide" onClick={() => void copyInstruction()}>📋 Скопировать инструкцию</button>
+      </Panel>
+
       <Panel id="import" icon="📥" title="Импорт JSON" hint={status?.last_import_at ? `последний ${formatStamp(status.last_import_at)}` : "файл или вставка текста"} open={open.has("import")} onToggle={() => toggle("import")}>
         {reportFor("import")}
         <label
@@ -435,7 +487,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus }: Props) {
           <div className="detail-box">
             Один объект, массив объектов или <b>{'{"entries": [...]}'}</b>. Обязательны <b>recorded_at</b>, <b>entry_type</b> (food / drink),{" "}
             <b>item_name</b> и <b>calories</b>. Если <b>id</b> не указан, он будет создан из времени. Повторный импорт того же файла обновляет записи, а не
-            дублирует их. Для напитков <b>grams_est</b> — это миллилитры, они идут в гидратацию.
+            дублирует их. Для напитков <b>grams_est</b> — это миллилитры, а в гидратацию идёт <b>water_ml</b> (если не указан — объём минус БЖУ).
             <div className="code-box">{SAMPLE}</div>
           </div>
         )}

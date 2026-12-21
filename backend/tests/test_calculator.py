@@ -2,6 +2,7 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 from app.core.timeutil import ZONE
+from app.schemas.nutrition import default_water
 from app.services.backup import build_daily_backup
 from app.services.calculator import best_streak, build_history, in_norm, streak_until, summarize, zone_for
 from app.services.ids import allocate_entry_id, id_prefix_pattern
@@ -23,6 +24,7 @@ def milk():
         fat=3,
         carbs=2.4,
         fiber=0,
+        water_ml=44,
     )
 
 
@@ -44,24 +46,34 @@ def test_summary_matches_spec_example():
     assert summary["total_calories"] == 42
     assert summary["total_calories_dev"] == 5
     assert summary["total_protein"] == 1.4
-    assert summary["total_liquid_ml"] == 50
+    assert summary["total_liquid_ml"] == 44
     assert summary["deficit_vs_target"] == 2058
     assert summary["deficit_vs_maintenance"] == 2608
 
 
 def test_manual_water_adds_to_drinks():
     summary = summarize([milk()], 2100, 2650, water_extra_ml=600)
-    assert summary["drinks_ml"] == 50
+    assert summary["drinks_ml"] == 44
     assert summary["water_extra_ml"] == 600
-    assert summary["total_liquid_ml"] == 650
+    assert summary["total_liquid_ml"] == 644
 
 
-def test_food_is_not_counted_as_liquid():
+def test_drinks_without_an_estimate_count_volume_minus_dry_matter():
+    legacy = milk()
+    del legacy.water_ml
+    assert summarize([legacy], 2100, 2650)["drinks_ml"] == 43.2
+    assert default_water("food", 300, 10, 5, 20, 2) == 0
+
+
+def test_only_the_water_in_food_counts_as_liquid():
     food = milk()
-    food.entry_type = "food"
-    summary = summarize([food], 2100, 2650)
-    assert summary["total_liquid_ml"] == 0
-    assert summary["total_calories"] == 42
+    food.entry_type, food.water_ml = "food", 0
+    soup = milk()
+    soup.entry_type, soup.water_ml = "food", 270
+    assert summarize([food], 2100, 2650)["total_liquid_ml"] == 0
+    assert summarize([food, soup], 2100, 2650)["total_liquid_ml"] == 270
+    del food.water_ml
+    assert summarize([food], 2100, 2650)["total_liquid_ml"] == 0
 
 
 def test_zone_thresholds():
@@ -117,7 +129,8 @@ def test_daily_backup_round_trip():
     assert payload["month_cluster"] == "2026-12"
     assert payload["week_cluster"] == "2026-12-17_to_2026-12-23"
     assert payload["targets"]["calorie_corridor_min"] == 1900
-    assert payload["summary"]["total_liquid_ml"] == 350
+    assert payload["summary"]["total_liquid_ml"] == 344
+    assert payload["entries"][0]["water_ml"] == 44
     assert payload["entries"][0]["calories_dev"] == 5
     restored = parse_mirror(date(2026, 12, 17), payload)
     assert restored["water_extra_ml"] == 300
@@ -144,7 +157,7 @@ def test_history_counts_norm_days_and_ignores_empty_days_in_average():
     assert history["cumulative_dev"] == 5
     assert len(history["points"]) == 7
     assert history["points"][-1]["calories"] == 42
-    assert history["points"][-1]["liquid_ml"] == 250
+    assert history["points"][-1]["liquid_ml"] == 244
     assert history["points"][0]["logged"] is False
 
 

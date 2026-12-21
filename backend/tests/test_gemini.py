@@ -46,6 +46,22 @@ def test_parse_response_scales_per_100g_values():
     assert all(entry.consumed_date == date(2026, 12, 20) for entry in analysis.entries)
 
 
+def test_water_comes_from_the_water_share_not_the_volume():
+    body = reply(
+        {
+            "reply": "",
+            "entries": [
+                item("Кофе с молоком", 500, 30, 1.5, 1.5, 2.5, entry_type="drink", water_pct=95),
+                item("Коньяк", 50, 240, 0, 0, 0, entry_type="drink", water_pct=0),
+                item("Гречка", 200, 110, 3.6, 1.1, 20, water_pct=0),
+            ],
+        }
+    )
+    coffee, brandy, buckwheat = parse_response(body, date(2026, 12, 20), NOON).entries
+    assert coffee.water_ml == 475
+    assert brandy.water_ml == 0 and buckwheat.water_ml == 0
+
+
 def test_inconsistent_calories_are_reconciled_with_macros():
     analysis = parse_response(reply({"reply": "", "entries": [item("Гречка", 200, 50, 3.6, 1.1, 20, 2.7)]}), date(2026, 12, 20), NOON)
 
