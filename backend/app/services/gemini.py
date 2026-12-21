@@ -1,3 +1,4 @@
+import base64
 import json
 import time
 from dataclasses import dataclass
@@ -392,55 +393,132 @@ async def check_connection() -> dict:
     return {"ok": ok, "status": response.status_code, "elapsed_ms": round(elapsed), "message": message}
 
 
-ICONS_INSTRUCTION = """Для каждого продукта или блюда из списка выбери одну мультяшную иконку из допустимых, которая лучше всего его изображает.
+PLAN_INSTRUCTION = """Для каждого продукта или блюда из списка:
+1. icon — одна мультяшная иконка из допустимых, которая лучше всего его изображает (запасной вариант).
 Примеры: «Кофе» → hot-beverage, «Чай» → teacup-without-handle, «Молоко 2.5%» → glass-of-milk, «Кефир» → glass-of-milk, «Сок» → beverage-box, «Вода» → cup-with-straw, «Гречка» → cooked-rice, «Курица» → poultry-leg, «Говядина» → cut-of-meat, «Сыр» → cheese-wedge, «Хлеб серый» → bread, «Борщ» → pot-of-food, «Колбаса» → hot-dog, «Творог» → bowl-with-spoon, «Шоколад» → chocolate-bar, «Сахар» → candy, «Мёд» → honey-pot, «Масло сливочное» → butter, «Соль» → salt.
-Если точной иконки нет — бери ближайшую по смыслу. name повторяй в точности как во входном списке."""
+Если точной иконки нет — бери ближайшую по смыслу.
+2. queries — 1–2 поисковых запроса на английском (1–2 слова, без слов cartoon/illustration/vector) для поиска нарисованной картинки этого продукта в фотобанке: сначала точный, потом более общий.
+Примеры: «Борщ» → ["borscht", "soup"], «Гречка» → ["buckwheat", "porridge"], «Сырники» → ["cheese pancakes", "pancakes"], «Кофе с молоком» → ["latte", "coffee cup"], «Сахар» → ["sugar cubes", "sugar"], «Творог» → ["cottage cheese", "curd"].
+name повторяй в точности как во входном списке."""
+
+CHOOSE_INSTRUCTION = """Тебе дают продукты, и к каждому — пронумерованные превью картинок из фотобанка.
+Для каждого продукта выбери номер картинки, которая лучше всего изображает именно этот продукт или блюдо целиком: нарисованная (2D, мультяшная, клипарт), продукт крупно и узнаваемо, без людей, текста и посторонних сюжетов.
+Если ни одна не подходит — choice = 0. name повторяй в точности как во входных данных."""
 
 
-async def pick_icons(names: list[str], icons: list[str] | tuple[str, ...]) -> dict[str, str]:
-    """Picks an illustration name for each product from a fixed icon set, one request for the whole batch."""
-    if not configured() or not names:
-        return {}
+@dataclass
+class ImagePlan:
+    icon: str
+    queries: list[str]
+
+
+async def _generate(system: str, parts: list[dict], schema: dict, context: dict, title: str) -> tuple[list, dict, float]:
     url, headers = endpoint()
-    schema = {
-        "type": "ARRAY",
-        "items": {
-            "type": "OBJECT",
-            "properties": {"name": {"type": "STRING"}, "icon": {"type": "STRING"}},
-            "required": ["name", "icon"],
-        },
-    }
-    # An enum this long is rejected as "too much branching", so the list goes into the prompt and answers are filtered here.
     request = {
-        "system_instruction": {"parts": [{"text": f"{ICONS_INSTRUCTION}\nДопустимые иконки (icon — строго одно слово из списка): {' '.join(icons)}"}]},
-        "contents": [{"role": "user", "parts": [{"text": "\n".join(names)}]}],
+        "system_instruction": {"parts": [{"text": system}]},
+        "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0},
     }
-    context = {"Задача": "картинки продуктов", "Продуктов": len(names)}
     response, elapsed = await post(url, headers, request, "generateContent", context)
     if response.status_code != 200:
         message = upstream_error(response)
-        log_event("gemini", "error", f"Подбор картинок: Gemini ответил {response.status_code}", message, context, elapsed)
+        log_event("gemini", "error", f"{title}: Gemini ответил {response.status_code}", message, context, elapsed)
         raise GeminiError(message)
     body = response.json()
     try:
         text = "".join(part.get("text", "") for part in body["candidates"][0]["content"]["parts"] if not part.get("thought"))
-        pairs = {str(item["name"]): str(item["icon"]) for item in json.loads(text) if str(item.get("icon")) in icons}
+        items = json.loads(text)
+        if not isinstance(items, list):
+            raise ValueError("ожидался массив")
     except (KeyError, IndexError, TypeError, ValueError) as exc:
-        log_event("gemini", "error", "Подбор картинок: некорректный ответ", str(exc)[:300], context, elapsed)
-        raise GeminiError("Gemini вернул некорректный список иконок") from exc
-    usage = body.get("usageMetadata") or {}
+        log_event("gemini", "error", f"{title}: некорректный ответ", str(exc)[:300], context, elapsed)
+        raise GeminiError(f"{title}: Gemini вернул некорректный ответ") from exc
+    return [item for item in items if isinstance(item, dict)], body.get("usageMetadata") or {}, elapsed
+
+
+def usage_details(usage: dict) -> dict:
+    return {
+        "Токены: запрос / ответ": f"{usage.get('promptTokenCount', 0)} / {usage.get('candidatesTokenCount', 0)}",
+        "_tokens": int(usage.get("totalTokenCount") or 0),
+    }
+
+
+def parse_plans(items: list[dict], icons: list[str] | tuple[str, ...]) -> dict[str, ImagePlan]:
+    plans = {}
+    for item in items:
+        name, icon = str(item.get("name") or ""), str(item.get("icon") or "")
+        queries = [" ".join(str(query).split())[:60] for query in item.get("queries") or [] if str(query).strip()][:2]
+        if name and (icon in icons or queries):
+            plans[name] = ImagePlan(icon if icon in icons else "", queries)
+    return plans
+
+
+async def plan_images(names: list[str], icons: list[str] | tuple[str, ...]) -> dict[str, ImagePlan]:
+    """One request for the whole batch: a fallback icon from the fixed set plus English stock-search queries."""
+    if not configured() or not names:
+        return {}
+    schema = {
+        "type": "ARRAY",
+        "items": {
+            "type": "OBJECT",
+            "properties": {"name": {"type": "STRING"}, "icon": {"type": "STRING"}, "queries": {"type": "ARRAY", "items": {"type": "STRING"}}},
+            "required": ["name", "icon", "queries"],
+        },
+    }
+    # An enum this long is rejected as "too much branching", so the list goes into the prompt and answers are filtered here.
+    system = f"{PLAN_INSTRUCTION}\nДопустимые иконки (icon — строго одно слово из списка): {' '.join(icons)}"
+    context = {"Задача": "картинки продуктов", "Продуктов": len(names)}
+    items, usage, elapsed = await _generate(system, [{"text": "\n".join(names)}], schema, context, "Подбор картинок")
+    plans = parse_plans(items, icons)
     log_event(
         "gemini",
         "info",
-        f"Подобраны картинки: {len(pairs)}",
+        f"Подобраны картинки: {len(plans)}",
         "",
-        {
-            **context,
-            "Соответствия": [f"{name} → {icon}" for name, icon in pairs.items()],
-            "Токены: запрос / ответ": f"{usage.get('promptTokenCount', 0)} / {usage.get('candidatesTokenCount', 0)}",
-            "_tokens": int(usage.get("totalTokenCount") or 0),
-        },
+        {**context, "Соответствия": [f"{name} → {plan.icon} · {', '.join(plan.queries)}" for name, plan in plans.items()], **usage_details(usage)},
         elapsed,
     )
-    return pairs
+    return plans
+
+
+def parse_choices(items: list[dict], counts: dict[str, int]) -> dict[str, int]:
+    """Maps name → 0-based index of the chosen preview; names with no fitting picture are left out."""
+    choices = {}
+    for item in items:
+        name = str(item.get("name") or "")
+        try:
+            choice = int(item.get("choice"))
+        except (TypeError, ValueError):
+            continue
+        if name in counts and 1 <= choice <= counts[name]:
+            choices[name] = choice - 1
+    return choices
+
+
+async def choose_images(groups: list[tuple[str, list[tuple[str, bytes]]]]) -> dict[str, int]:
+    """Shows Gemini small previews per product ((name, [(mime, bytes)])) and returns the picked index for each."""
+    groups = [(name, previews) for name, previews in groups if previews]
+    if not configured() or not groups:
+        return {}
+    parts: list[dict] = []
+    for name, previews in groups:
+        parts.append({"text": f"Продукт: {name}"})
+        for number, (mime_type, data) in enumerate(previews, start=1):
+            parts.append({"text": f"{name} — картинка {number}:"})
+            parts.append({"inline_data": {"mime_type": mime_type, "data": base64.b64encode(data).decode("ascii")}})
+    schema = {
+        "type": "ARRAY",
+        "items": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}, "choice": {"type": "INTEGER"}}, "required": ["name", "choice"]},
+    }
+    context = {"Задача": "выбор картинок", "Продуктов": len(groups), "Превью": sum(len(previews) for _, previews in groups)}
+    items, usage, elapsed = await _generate(CHOOSE_INSTRUCTION, parts, schema, context, "Выбор картинок")
+    choices = parse_choices(items, {name: len(previews) for name, previews in groups})
+    log_event(
+        "gemini",
+        "info",
+        f"Выбраны картинки: {len(choices)} из {len(groups)}",
+        "",
+        {**context, "Выбор": [f"{name} → {choices[name] + 1 if name in choices else 'нет'}" for name, _ in groups], **usage_details(usage)},
+        elapsed,
+    )
+    return choices

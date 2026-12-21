@@ -12,7 +12,9 @@ from app.db.models import NutritionEntry, Preset, Product
 
 CATALOG_LIMIT = 200
 # image_source: "" not searched yet or nothing found, "removed" the user took the photo away and it must not come back.
-PHOTO_SOURCES = ("icon", "user")
+# "icon" — Fluent Emoji illustration, "web" — drawn picture from Pixabay (image_ref "pixabay:<id>"), "user" — own photo.
+PHOTO_SOURCES = ("icon", "web", "user")
+AUTO_SOURCES = ("icon", "web")
 
 # Set whenever a product appears, so the photo finder wakes up without polling.
 changed = asyncio.Event()
@@ -137,7 +139,7 @@ async def rename(session: AsyncSession, product: Product, new_name: str) -> list
     old_key = product.key
     product.name, product.key = clean, key
     product.aliases = sorted(({*product.aliases, old_key}) - {key})
-    if key != old_key and product.image_source in ("", "icon"):
+    if key != old_key and product.image_source in ("", *AUTO_SOURCES):
         product.image, product.image_type, product.image_source = None, "", ""
         product.image_ref, product.image_checked_at = "", None
         changed.set()
@@ -145,13 +147,13 @@ async def rename(session: AsyncSession, product: Product, new_name: str) -> list
 
 
 def products_document(products: list[Product]) -> list[dict]:
-    """The catalogue for backups: spellings and icon choices; user photos go to their own document."""
+    """The catalogue for backups: spellings and picture refs (downloaded again on restore); user photos go to their own document."""
     return [
         {
             "name": product.name,
             "entry_type": product.entry_type,
             "aliases": list(product.aliases or []),
-            "image_ref": product.image_ref if product.image_source == "icon" else "",
+            "image_ref": product.image_ref if product.image_source in AUTO_SOURCES else "",
             "photo": product.image_source,
         }
         for product in sorted(products, key=lambda item: item.key)
@@ -204,7 +206,7 @@ async def apply_photos(session: AsyncSession, document) -> int:
 
 
 async def apply_document(session: AsyncSession, document) -> int:
-    """Restores cards from a backup; icons are re-downloaded by the finder, user photos must be uploaded again."""
+    """Restores cards from a backup; the finder downloads pictures again by their refs, user photos come from apply_photos."""
     if not isinstance(document, list):
         return 0
     restored = 0
@@ -216,16 +218,16 @@ async def apply_document(session: AsyncSession, document) -> int:
         if not key:
             continue
         aliases = sorted({name_key(str(alias)) for alias in item.get("aliases") or []} - {key, ""})
-        icon = str(item.get("image_ref") or "")[:200]
+        ref = str(item.get("image_ref") or "")[:200]
         source = "removed" if item.get("photo") == "removed" else ""
         product = await session.scalar(select(Product).where(Product.key == key))
         if product is None:
             product = Product(name=clean, key=key, entry_type="drink" if item.get("entry_type") == "drink" else "food", created_at=now_tz())
             session.add(product)
         product.aliases = aliases
-        if product.image_source not in ("user", "icon"):
+        if product.image_source not in PHOTO_SOURCES:
             product.image, product.image_type, product.image_source = None, "", source
-            product.image_ref, product.image_checked_at = icon, None
+            product.image_ref, product.image_checked_at = ref, None
         restored += 1
     changed.set()
     return restored

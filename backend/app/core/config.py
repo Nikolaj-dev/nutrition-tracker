@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     gemini_proxy_token: str = ""
     # Google Drive backups use a user OAuth token: a service account has no storage quota in a personal Drive.
     google_token_path: str = "./secrets/token.json"
+    pixabay_api_key: str = ""
     gdrive_backups_folder_id: str = ""
 
 
