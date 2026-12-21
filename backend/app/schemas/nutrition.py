@@ -95,23 +95,11 @@ class EntryCreate(BaseModel):
 
 
 class SettingsPatch(BaseModel):
+    """Norms are computed from the weight (services/norms.py), so the weight is the only editable setting."""
+
     model_config = ConfigDict(extra="forbid")
 
-    daily_calorie_target: int | None = Field(default=None, gt=0, le=20000)
-    calorie_corridor_min: int | None = Field(default=None, ge=0, le=20000)
-    maintenance_calories: int | None = Field(default=None, gt=0, le=20000)
-    daily_water_target_ml: int | None = Field(default=None, gt=0, le=20000)
-    protein_target_g: int | None = Field(default=None, gt=0, le=2000)
-    fat_target_g: int | None = Field(default=None, gt=0, le=2000)
-    carbs_target_g: int | None = Field(default=None, gt=0, le=2000)
-    fiber_target_g: int | None = Field(default=None, gt=0, le=2000)
-    current_weight_kg: float | None = Field(default=None, gt=0, le=500)
-
-    @model_validator(mode="after")
-    def at_least_one(self) -> "SettingsPatch":
-        if not self.model_dump(exclude_none=True):
-            raise ValueError("Нужно передать хотя бы одно поле")
-        return self
+    current_weight_kg: float = Field(gt=0, le=500)
 
 
 class WaterDelta(BaseModel):

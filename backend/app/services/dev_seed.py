@@ -10,6 +10,7 @@ from app.db.base import Base
 from app.db.models import ChatMessage, NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
 from app.db.session import DEV_SCHEMA, SessionLocal, dev_engine
 from app.schemas.nutrition import EntryIn
+from app.services import norms
 from app.services.ids import allocate_entry_id
 from app.services.repository import default_settings, upsert_entry
 
@@ -159,6 +160,7 @@ async def reseed() -> int:
             session.add(WeightLog(day=day, weight_kg=kg, updated_at=now))
         if seed["weights"]:
             settings.current_weight_kg = seed["weights"][max(seed["weights"])]
+        norms.apply(settings, today_in_zone())
         for food in PRESETS:
             session.add(
                 Preset(

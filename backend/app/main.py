@@ -16,14 +16,14 @@ from app.api.products import router as products_router
 from app.api.router import router
 from app.api.system import router as system_router
 from app.core.config import get_settings
-from app.core.timeutil import ZONE, cron_hours
+from app.core.timeutil import ZONE, cron_hours, today_in_zone
 from app.db.backup import backup_engine, init_backup_schema
 from app.db.session import SessionLocal, dev_engine, dev_mode, engine
 from app.services import applog, gemini, network, product_images
 from app.services.dev_seed import ensure_dev_data
 from app.services.gdrive import DriveBackup
 from app.services.mirror import MirrorService
-from app.services.repository import count_entries, ensure_settings
+from app.services.repository import count_entries, ensure_settings, sync_current_weight
 from app.services.telegram import TelegramBot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -37,6 +37,19 @@ drive_backup = DriveBackup()
 mirror_service = MirrorService(drive_backup)
 telegram_bot = TelegramBot(mirror_service)
 db_log_handler = applog.DatabaseLogHandler()
+
+
+async def refresh_norms() -> None:
+    """Norms depend on age as well as weight, so they are recomputed at start and every midnight."""
+    try:
+        async with SessionLocal() as session:
+            changed = await sync_current_weight(session)
+            await session.commit()
+        if changed:
+            applog.log_event("app", "info", "Нормы пересчитаны", "по весу и возрасту")
+            await mirror_service.push_dates([today_in_zone()])
+    except Exception as exc:
+        applog.log_event("app", "error", "Не пересчитал нормы", f"{type(exc).__name__}: {exc}"[:300], applog.error_details(exc))
 
 
 async def prepare_storage() -> None:
@@ -70,6 +83,7 @@ async def lifespan(app: FastAPI):
     drive_backup.start()
     logger.info("google drive backup %s", "enabled" if drive_backup.enabled else "disabled (no token or folder id)")
     await prepare_storage()
+    await refresh_norms()
     try:
         await network.load()
     except Exception as exc:
@@ -96,6 +110,7 @@ async def lifespan(app: FastAPI):
         max_instances=1,
         misfire_grace_time=3600,
     )
+    scheduler.add_job(refresh_norms, CronTrigger(hour=0, minute=0, timezone=ZONE), id="norms", replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=3600)
     for job, hour in (("report", 0), ("reminder", 12)):
         scheduler.add_job(
             telegram_bot.scheduled,

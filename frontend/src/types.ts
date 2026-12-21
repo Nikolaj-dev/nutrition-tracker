@@ -37,6 +37,19 @@ export type Settings = {
   fiber_target_g: number;
   current_weight_kg: number;
   updated_at: string;
+  basis: NormsBasis;
+};
+
+export type NormsBasis = {
+  height_cm: number;
+  age: number;
+  sex: "male" | "female";
+  activity: number;
+  weight_kg: number;
+  bmr: number;
+  protein_g_per_kg: number;
+  fat_share: number;
+  water_ml_per_kg: number;
 };
 
 export type Dashboard = {

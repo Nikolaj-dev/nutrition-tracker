@@ -577,7 +577,11 @@ div.stat-tile { cursor: default; }
 .unit-input { position: relative; display: flex; }
 .unit-input .form-input { padding-right: 40px; font-size: 15px; font-weight: 600; }
 .unit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--text-muted); pointer-events: none; }
-.goal-field.invalid .form-input { border-color: rgba(201, 74, 61, 0.8); }
+.goal-value {
+  padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 15px; font-weight: 600;
+}
+.goal-value .unit { position: static; transform: none; margin-left: 2px; }
 .field-error { font-size: 10.5px; color: #f09d95; line-height: 1.4; }
 .save-bar { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 2px; animation: slideUp 0.18s ease; }
 

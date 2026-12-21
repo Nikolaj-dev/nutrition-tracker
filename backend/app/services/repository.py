@@ -4,9 +4,10 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.timeutil import now_tz
+from app.core.timeutil import now_tz, today_in_zone
 from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
 from app.schemas.nutrition import EntryIn
+from app.services import norms
 from app.services.ids import entry_id_base, entry_sort_key, id_prefix_pattern
 
 ENTRY_FIELDS = (
@@ -47,6 +48,7 @@ async def ensure_settings(session: AsyncSession) -> UserSettings:
     if row is not None:
         return row
     row = default_settings()
+    norms.apply(row, today_in_zone())
     session.add(row)
     await session.commit()
     await session.refresh(row)
@@ -153,13 +155,15 @@ async def all_weights(session: AsyncSession) -> list[WeightLog]:
     return list(rows)
 
 
-async def sync_current_weight(session: AsyncSession) -> None:
+async def sync_current_weight(session: AsyncSession) -> bool:
+    """Takes the latest weigh-in and recomputes the norms from it; True when the norms changed."""
     latest = await session.scalar(select(WeightLog).order_by(WeightLog.day.desc()).limit(1))
-    if latest is None:
-        return
     settings = await ensure_settings(session)
-    settings.current_weight_kg = latest.weight_kg
+    if latest is not None:
+        settings.current_weight_kg = latest.weight_kg
+    changed = norms.apply(settings, today_in_zone())
     settings.updated_at = now_tz()
+    return changed
 
 
 async def all_presets(session: AsyncSession) -> list[Preset]:

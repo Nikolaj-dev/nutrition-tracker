@@ -10,7 +10,7 @@ from app.core.timeutil import ZONE, as_zone, iso_seconds, now_tz, num, today_in_
 from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WeightLog
 from app.db.session import dev_mode, get_session
 from app.schemas.nutrition import EntryCreate, EntryIn, PresetApply, PresetCreate, SettingsPatch, WaterDelta, WeightIn
-from app.services import catalog
+from app.services import catalog, norms
 from app.services.backup import canonical_entry, preset_document
 from app.services.calculator import best_streak, build_history, in_norm, streak_until, summarize, zone_for
 from app.services.dev_seed import SEED_DAYS, reseed
@@ -54,6 +54,7 @@ def settings_payload(row: UserSettings) -> dict:
         "fiber_target_g": row.fiber_target_g,
         "current_weight_kg": num(row.current_weight_kg),
         "updated_at": iso_seconds(row.updated_at),
+        "basis": norms.basis(row, today_in_zone()),
     }
 
 
@@ -169,13 +170,8 @@ async def get_settings_row(session: AsyncSession = Depends(get_session)):
 @router.patch("/settings")
 async def patch_settings(body: SettingsPatch, request: Request, session: AsyncSession = Depends(get_session)):
     row = await ensure_settings(session)
-    changes = body.model_dump(exclude_none=True)
-    corridor_min = changes.get("calorie_corridor_min", row.calorie_corridor_min)
-    target = changes.get("daily_calorie_target", row.daily_calorie_target)
-    if corridor_min > target:
-        raise HTTPException(status_code=400, detail="Нижняя граница нормы не может быть выше лимита")
-    for key, value in changes.items():
-        setattr(row, key, value)
+    row.current_weight_kg = body.current_weight_kg
+    norms.apply(row, today_in_zone())
     row.updated_at = now_tz()
     await session.commit()
     await session.refresh(row)
@@ -296,7 +292,7 @@ async def put_weight(day: date, body: WeightIn, request: Request, session: Async
     await session.flush()
     await sync_current_weight(session)
     await session.commit()
-    await mirror_of(request).push_dates([day])
+    await mirror_of(request).push_dates([day, today_in_zone()])
     return {"date": day.isoformat(), "weight_kg": num(body.weight_kg)}
 
 
@@ -309,7 +305,7 @@ async def delete_weight(day: date, request: Request, session: AsyncSession = Dep
     await session.flush()
     await sync_current_weight(session)
     await session.commit()
-    await mirror_of(request).push_dates([day])
+    await mirror_of(request).push_dates([day, today_in_zone()])
     return Response(status_code=204)
 
 

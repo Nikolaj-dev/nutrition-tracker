@@ -25,7 +25,7 @@ const SAMPLE = `{
   "water_ml": 44
 }`;
 
-type GoalKey = keyof Omit<Settings, "updated_at" | "current_weight_kg">;
+type GoalKey = keyof Omit<Settings, "updated_at" | "current_weight_kg" | "basis">;
 type GoalField = { key: GoalKey; label: string; unit: string; color?: string };
 
 const GOAL_GROUPS: { title: string; fields: GoalField[] }[] = [
@@ -48,9 +48,6 @@ const GOAL_GROUPS: { title: string; fields: GoalField[] }[] = [
     ],
   },
 ];
-const GOAL_FIELDS = GOAL_GROUPS.flatMap((group) => group.fields);
-
-type Goals = Record<GoalKey, string>;
 type Report = { section: SettingsSection; ok: boolean; text: string };
 type Restore = "backup" | "drive";
 type Health = "ok" | "warn" | "error" | "off";
@@ -65,22 +62,6 @@ const RESTORE_TEXT: Record<Restore, { title: string; text: string }> = {
     text: "Текущие записи, вода и вес будут удалены и собраны заново из файлов в папке бэкапов на Google Drive. Пресеты и цели тоже возьмутся оттуда, а резервная база обновится под восстановленные данные.",
   },
 };
-
-function goalsOf(settings: Settings): Goals {
-  return Object.fromEntries(GOAL_FIELDS.map(({ key }) => [key, String(settings[key])])) as Goals;
-}
-
-function goalErrors(goals: Goals): Partial<Record<GoalKey, string>> {
-  const errors: Partial<Record<GoalKey, string>> = {};
-  for (const { key } of GOAL_FIELDS) {
-    const value = Number(goals[key].replace(",", "."));
-    if (goals[key].trim() === "" || !Number.isInteger(value) || value < 0) errors[key] = "целое число ≥ 0";
-  }
-  if (!errors.calorie_corridor_min && !errors.daily_calorie_target && Number(goals.calorie_corridor_min) > Number(goals.daily_calorie_target)) {
-    errors.calorie_corridor_min = "больше лимита";
-  }
-  return errors;
-}
 
 function backupHealth(status: SyncStatus | null): { health: Health; text: string } {
   if (!status) return { health: "off", text: "—" };
@@ -108,8 +89,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   const [dragOver, setDragOver] = useState(false);
   const [showFormat, setShowFormat] = useState(false);
   const [showLog, setShowLog] = useState(false);
-  const [saved, setSaved] = useState<Goals | null>(null);
-  const [goals, setGoals] = useState<Goals | null>(null);
+  const [norms, setNorms] = useState<Settings | null>(null);
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<Restore | null>(null);
   const [showLogs, setShowLogs] = useState(false);
@@ -118,12 +98,10 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   const fileInput = useRef<HTMLInputElement>(null);
   const devMode = isDevMode();
 
-  async function loadSystem(resetGoals = false) {
+  async function loadSystem() {
     try {
       const [settings, syncStatus] = await Promise.all([api.settings(), api.syncStatus()]);
-      const fresh = goalsOf(settings);
-      setSaved(fresh);
-      setGoals((current) => (current && !resetGoals ? current : fresh));
+      setNorms(settings);
       setStatus(syncStatus);
       api.logs("app", true).then(
         (page) => setLogErrors(Object.values(page.badges).reduce((sum, count) => sum + count, 0)),
@@ -135,7 +113,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   }
 
   useEffect(() => {
-    void loadSystem(true);
+    void loadSystem();
     api.network().then(setNet, () => undefined);
   }, []);
 
@@ -203,25 +181,6 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     event.preventDefault();
     setDragOver(false);
     void importFiles(event.dataTransfer.files);
-  }
-
-  const errors = goals ? goalErrors(goals) : {};
-  const dirty = !!goals && !!saved && GOAL_FIELDS.some(({ key }) => goals[key].trim() !== saved[key]);
-  const valid = Object.keys(errors).length === 0;
-
-  async function saveGoals() {
-    if (!goals || !valid) return;
-    setBusy("goals");
-    try {
-      await api.patchSettings(Object.fromEntries(GOAL_FIELDS.map(({ key }) => [key, Number(goals[key])])));
-      toast("Цели сохранены");
-      setReport(null);
-      await loadSystem(true);
-    } catch (reason) {
-      setReport({ section: "goals", ok: false, text: messageOf(reason, "Не удалось сохранить цели") });
-    } finally {
-      setBusy("");
-    }
   }
 
   async function runAction(kind: string, action: () => Promise<SyncAction>, success: string, failure: string) {
@@ -317,9 +276,10 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   const drive = driveHealth(status);
   const reportFor = (section: SettingsSection) =>
     report?.section === section && <div className={`detail-box ${report.ok ? "ok" : "error"} pre-line`}>{report.text}</div>;
-  const goalSummary = saved
-    ? `${ru(Number(saved.calorie_corridor_min))}–${ru(Number(saved.daily_calorie_target))} HP · вода ${ru(Number(saved.daily_water_target_ml))} мл`
-    : "коридор HP, вода, БЖУ";
+  const goalSummary = norms
+    ? `${ru(norms.calorie_corridor_min)}–${ru(norms.daily_calorie_target)} HP · вода ${ru(norms.daily_water_target_ml)} мл · по весу ${ru(norms.current_weight_kg)} кг`
+    : "считаются по весу";
+  const basis = norms?.basis;
   const backupSummary = devMode ? "в DEV-режиме не используются" : `база: ${backup.text} · Drive: ${drive.text}`;
   const logs = status?.recent_logs ?? [];
   const inboxSummary = devMode
@@ -367,32 +327,25 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
             <div className="sub-title">{group.title}</div>
             <div className="goal-grid">
               {group.fields.map(({ key, label, unit, color }) => (
-                <label key={key} className={`goal-field${errors[key] ? " invalid" : ""}`}>
+                <div key={key} className="goal-field">
                   <span className="goal-label">
                     {color && <i className="dot" style={{ background: color }} />}
                     {label}
                   </span>
-                  <span className="unit-input">
-                    <input
-                      className="form-input"
-                      inputMode="numeric"
-                      value={goals?.[key] ?? ""}
-                      onChange={(event) => setGoals((current) => current && { ...current, [key]: event.target.value })}
-                    />
-                    <span className="unit">{unit}</span>
+                  <span className="goal-value">
+                    {norms ? ru(norms[key]) : "—"} <span className="unit">{unit}</span>
                   </span>
-                  {errors[key] && <span className="field-error">{errors[key]}</span>}
-                </label>
+                </div>
               ))}
             </div>
           </div>
         ))}
-        {dirty && (
-          <div className="save-bar">
-            <button type="button" className="btn-outline" disabled={busy !== ""} onClick={() => setGoals(saved)}>Отменить</button>
-            <button type="button" className="btn-primary" disabled={busy !== "" || !valid} onClick={() => void saveGoals()}>
-              {busy === "goals" ? "Сохраняю…" : "Сохранить"}
-            </button>
+        {basis && (
+          <div className="item-meta subtle">
+            Считается автоматически при каждом обновлении веса (вкладка «Вес»). Формула Миффлина–Сан Жеора: мужчина, {basis.age} лет, рост{" "}
+            {basis.height_cm} см, вес {ru(basis.weight_kg)} кг → обмен {ru(basis.bmr)} ккал × активность {basis.activity} = поддержание. Лимит на 17 %
+            ниже поддержания, нижняя граница — на 28 %. Белки {basis.protein_g_per_kg} г на кг, жиры {Math.round(basis.fat_share * 100)} % калорий,
+            углеводы — остальное, клетчатка 14 г на 1000 ккал, вода {basis.water_ml_per_kg} мл на кг.
           </div>
         )}
       </Panel>

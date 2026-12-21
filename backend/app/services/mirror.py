@@ -20,6 +20,7 @@ from app.services.repository import (
     add_log,
     all_presets,
     dates_with_data,
+    sync_current_weight,
     default_settings,
     ensure_settings,
     entries_for_date,
@@ -318,6 +319,7 @@ class MirrorService:
                 await apply_settings(session, documents.get("settings"), days)
                 await catalog.apply_document(session, documents.get("products"))
                 await session.flush()
+                await sync_current_weight(session)
                 await catalog.apply_photos(session, documents.get("photos"))
                 await session.commit()
         except Exception as exc:

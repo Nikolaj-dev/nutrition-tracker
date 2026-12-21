@@ -196,7 +196,6 @@ export const api = {
   history: (days: 7 | 30) => cached<History>(`/api/analytics/history?days=${days}`),
   month: (month: string) => cached<Month>(`/api/analytics/month?month=${month}`),
   settings: () => cached<Settings>("/api/settings"),
-  patchSettings: (body: Partial<Omit<Settings, "updated_at">>) => request<Settings>("/api/settings", json("PATCH", body)),
   importJson: (text: string) => request<ImportResult>("/api/entries/import", { method: "POST", body: text }),
   createEntry: (draft: EntryDraft) => {
     const body = { ...draft, client_id: draft.client_id ?? newId() };
