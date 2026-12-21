@@ -42,6 +42,7 @@ IMAGE_TYPES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png", b"RIFF": 
 
 PIXABAY_API = "https://pixabay.com/api/"
 PIXABAY = "pixabay"
+PIXABAY_HOSTS = ("pixabay.com", "cdn.pixabay.com")
 PIXABAY_TYPES = ("vector", "illustration")
 PIXABAY_PAUSE = 0.7
 CANDIDATES = 4
@@ -140,8 +141,19 @@ async def fetch_icon(client: httpx.AsyncClient, icon: str) -> bytes:
     return data
 
 
+def relayed(client: httpx.AsyncClient, url: str, params: dict | None = None) -> tuple[str, dict, dict]:
+    """Pixabay is unreachable from the server's region, so with the Vercel proxy configured the request goes through it."""
+    settings = get_settings()
+    proxy_url, token = getattr(settings, "gemini_proxy_url", ""), getattr(settings, "gemini_proxy_token", "")
+    final = client.build_request("GET", url, params=params).url
+    if proxy_url and token and final.host in PIXABAY_HOSTS:
+        return f"{proxy_url.rstrip('/')}/api/stock", {"url": str(final)}, {"x-proxy-token": token}
+    return url, params or {}, {}
+
+
 async def download(client: httpx.AsyncClient, url: str) -> bytes:
-    response = await client.get(url)
+    target, params, headers = relayed(client, url)
+    response = await client.get(target, params=params, headers=headers)
     response.raise_for_status()
     data = response.content
     if len(data) > MAX_DOWNLOAD or sniff(data) is None:
@@ -156,7 +168,8 @@ class Pixabay:
     async def _get(self, params: dict) -> list[Candidate]:
         await asyncio.sleep(PIXABAY_PAUSE)
         try:
-            response = await self.client.get(PIXABAY_API, params={"key": self.key, "safesearch": "true", **params})
+            target, query, headers = relayed(self.client, PIXABAY_API, {"key": self.key, "safesearch": "true", **params})
+            response = await self.client.get(target, params=query, headers=headers)
         except httpx.HTTPError as exc:
             raise StockUnavailable(f"{type(exc).__name__}: {exc}") from exc
         if response.status_code in (400, 401, 403) and "key" in response.text.lower():
