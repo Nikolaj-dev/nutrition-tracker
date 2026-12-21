@@ -37,6 +37,7 @@ MAX_BYTES = 200_000
 BATCH = 40
 RETRY_AFTER = timedelta(days=1)
 IDLE_SECONDS = 3600
+RETRY_SOON_SECONDS = 300
 TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 IMAGE_TYPES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png", b"RIFF": "image/webp", b"GIF8": "image/gif"}
 
@@ -209,14 +210,18 @@ class ImageFinder:
     async def _loop(self) -> None:
         while True:
             catalog.changed.clear()
+            wait = IDLE_SECONDS
             try:
-                await self.cycle()
+                if not await self.cycle():
+                    wait = RETRY_SOON_SECONDS
             except Exception as exc:
+                wait = RETRY_SOON_SECONDS
                 log_event("app", "error", "Картинки продуктов: сбой", f"{type(exc).__name__}: {exc}"[:300], error_details(exc))
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(catalog.changed.wait(), IDLE_SECONDS)
+                await asyncio.wait_for(catalog.changed.wait(), wait)
 
-    async def cycle(self) -> None:
+    async def cycle(self) -> bool:
+        """Returns False when some products were left without a picture (Gemini or Pixabay was down) and a retry is due."""
         async with MainSessionLocal() as session:
             await catalog.sync(session)
             await session.commit()
@@ -229,8 +234,10 @@ class ImageFinder:
                     .limit(BATCH)
                 )
             )
-        if due:
-            await self.search([(product.id, product.name, product.entry_type, product.image_ref) for product in due])
+        if not due:
+            return True
+        found = await self.search([(product.id, product.name, product.entry_type, product.image_ref) for product in due])
+        return found >= len(due)
 
     async def search(self, products: list[tuple[int, str, str, str]]) -> int:
         """Gives each (id, name, entry_type, saved ref) a cartoon picture; returns how many got one.
