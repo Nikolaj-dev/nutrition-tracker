@@ -200,11 +200,12 @@ class DriveClient:
             )
             found: dict[str, tuple[dict, bool]] = {}
             for in_folder, query in queries:
-                params = {"q": query, "fields": "files(id, name, mimeType, modifiedTime, size)", "pageSize": INBOX_LIMIT, "orderBy": "modifiedTime"}
+                # Drive refuses orderBy together with fullText, so the order is restored below.
+                params = {"q": query, "fields": "files(id, name, mimeType, modifiedTime, size)", "pageSize": INBOX_LIMIT}
                 for item in (await self._call(client, "GET", API, params=params)).json().get("files", []):
                     found.setdefault(item["id"], (item, in_folder))
             notes: list[InboxFile] = []
-            for item, in_folder in found.values():
+            for item, in_folder in sorted(found.values(), key=lambda pair: pair[0].get("modifiedTime", "")):
                 mime_type = item.get("mimeType", "")
                 readable = mime_type == GOOGLE_DOC or mime_type.startswith("text/") or mime_type == "application/json"
                 if not readable or int(item.get("size") or 0) > INBOX_MAX_BYTES:
