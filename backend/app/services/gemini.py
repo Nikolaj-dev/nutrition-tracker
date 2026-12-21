@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import time
@@ -419,7 +420,11 @@ async def _generate(system: str, parts: list[dict], schema: dict, context: dict,
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0},
     }
-    response, elapsed = await post(url, headers, request, "generateContent", context)
+    for pause in (*BUSY_PAUSES, 0):
+        response, elapsed = await post(url, headers, request, "generateContent", context)
+        if response.status_code not in BUSY_STATUSES or not pause:
+            break
+        await asyncio.sleep(pause)
     if response.status_code != 200:
         message = upstream_error(response)
         log_event("gemini", "error", f"{title}: Gemini ответил {response.status_code}", message, context, elapsed)
