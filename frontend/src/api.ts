@@ -280,6 +280,7 @@ export const api = {
   checkServices: () => request<ServicesCheck>("/api/system/check", { method: "POST" }),
   telegramReport: () => request<{ sent: number }>("/api/system/telegram/report", { method: "POST" }),
   telegramReminder: () => request<{ sent: number }>("/api/system/telegram/reminder", { method: "POST" }),
+  telegramEvening: () => request<{ sent: number }>("/api/system/telegram/evening", { method: "POST" }),
   products: () => request<{ products: Product[] }>("/api/products"),
   productPhotoUpload: (name: string, photo: PhotoUpload) => request<unknown>(`/api/products/image?name=${encodeURIComponent(name)}`, json("PUT", photo)),
   productPhotoDelete: (name: string) => request<void>(`/api/products/image?name=${encodeURIComponent(name)}`, { method: "DELETE" }),

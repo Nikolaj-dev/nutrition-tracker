@@ -1,6 +1,6 @@
 export type EntryType = "food" | "drink";
 export type Tab = "journal" | "chat" | "presets" | "analytics" | "weight" | "settings";
-export type SettingsSection = "goals" | "import" | "inbox" | "backup" | "network" | "telegram" | "account" | "dev";
+export type SettingsSection = "goals" | "import" | "inbox" | "backup" | "services" | "network" | "telegram" | "account" | "dev";
 
 export type AuthState = { enabled: boolean; authenticated: boolean };
 

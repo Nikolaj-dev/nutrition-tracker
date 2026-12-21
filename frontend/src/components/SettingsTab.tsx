@@ -3,10 +3,10 @@ import type { Shared } from "../App";
 import { api, isDevMode, messageOf, setDevMode } from "../api";
 import { formatStamp, ru, syncTypeLabel } from "../format";
 import { GEM_INSTRUCTION } from "../gemInstruction";
-import type { NetworkState, Settings, SettingsSection, SyncAction, SyncStatus } from "../types";
+import type { NetworkState, ServiceCheck, Settings, SettingsSection, SyncAction, SyncStatus } from "../types";
 import { Icon } from "./Icons";
 import { LogsScreen } from "./LogsScreen";
-import { NetworkSettings, networkHint } from "./NetworkSettings";
+import { NetworkSettings, ServiceList, networkHint, servicesHint } from "./NetworkSettings";
 
 const SAMPLE = `{
   "id": "2026-12-17_09-15-00_1",
@@ -82,7 +82,7 @@ function driveHealth(status: SyncStatus | null): { health: Health; text: string 
 type Props = Shared & { focus: SettingsSection | null };
 
 export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props) {
-  const [open, setOpen] = useState<Set<SettingsSection>>(() => new Set(focus ? [focus] : []));
+  const [open, setOpen] = useState<Set<SettingsSection>>(() => new Set<SettingsSection>(focus ? [focus, "services"] : ["services"]));
   const [text, setText] = useState("");
   const [busy, setBusy] = useState("");
   const [report, setReport] = useState<Report | null>(null);
@@ -95,6 +95,8 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   const [showLogs, setShowLogs] = useState(false);
   const [logErrors, setLogErrors] = useState(0);
   const [net, setNet] = useState<NetworkState | null>(null);
+  const [services, setServices] = useState<ServiceCheck[] | null>(null);
+  const [checking, setChecking] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const devMode = isDevMode();
 
@@ -112,9 +114,23 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  async function checkServices() {
+    setChecking(true);
+    try {
+      const result = await api.checkServices();
+      setNet(result.network);
+      setServices(result.services);
+    } catch (reason) {
+      toast(messageOf(reason, "Проверка сервисов не удалась"));
+    } finally {
+      setChecking(false);
+    }
+  }
+
   useEffect(() => {
     void loadSystem();
     api.network().then(setNet, () => undefined);
+    void checkServices();
   }, []);
 
   useEffect(() => {
@@ -259,12 +275,12 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
-  async function sendTelegramReminder() {
+  async function sendTelegramReminder(evening: boolean) {
     setBusy("telegram");
     setReport(null);
     try {
-      const result = await api.telegramReminder();
-      setReport({ section: "telegram", ok: true, text: `Напоминание отправлено в Telegram (получателей: ${result.sent}).` });
+      const result = await (evening ? api.telegramEvening() : api.telegramReminder());
+      setReport({ section: "telegram", ok: true, text: `${evening ? "Вечернее напоминание" : "Напоминание"} отправлено в Telegram (получателей: ${result.sent}).` });
     } catch (reason) {
       setReport({ section: "telegram", ok: false, text: messageOf(reason, "Не удалось отправить напоминание") });
     } finally {
@@ -308,6 +324,10 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
           <span className="stat-value small">{devMode ? "DEV" : drive.text}</span>
         </button>
       </div>
+
+      <Panel id="services" icon="📡" title="Внешние сервисы" hint={servicesHint(services, checking)} open={open.has("services")} onToggle={() => toggle("services")}>
+        <ServiceList services={services} checking={checking} onCheck={() => void checkServices()} />
+      </Panel>
 
       <div className="group-title">Питание</div>
       <button type="button" className="panel panel-link" onClick={() => goTo("chat")}>
@@ -486,20 +506,23 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
       </Panel>
 
       <div className="group-title">Приложение</div>
-      <Panel id="network" icon="🌐" title="Сеть и внешние сервисы" hint={networkHint(net)} open={open.has("network")} onToggle={() => toggle("network")}>
-        <NetworkSettings net={net} setNet={setNet} toast={toast} />
+      <Panel id="network" icon="🌐" title="Сеть: прокси" hint={networkHint(net)} open={open.has("network")} onToggle={() => toggle("network")}>
+        <NetworkSettings net={net} setNet={setNet} toast={toast} onChanged={() => void checkServices()} />
       </Panel>
-      <Panel id="telegram" icon="✈️" title="Telegram-бот" hint={net?.telegram ? "отчёт в 00:00, напоминание в 12:00" : "не настроен на сервере"} open={open.has("telegram")} onToggle={() => toggle("telegram")}>
+      <Panel id="telegram" icon="✈️" title="Telegram-бот" hint={net?.telegram ? "отчёт в 00:00, напоминания в 12:00 и 20:00" : "не настроен на сервере"} open={open.has("telegram")} onToggle={() => toggle("telegram")}>
         {reportFor("telegram")}
         <div className="item-meta subtle">
-          Бот записывает еду из текста, фото и голосовых — как чат. Каждый день в 00:00 он присылает отчёт за прошедшие сутки, а в 12:00 — мягкое
-          напоминание поесть и попить.
+          Бот записывает еду из текста, фото и голосовых — как чат, и подскажет, что ещё поесть сегодня. Каждый день в 00:00 он присылает отчёт за
+          прошедшие сутки, в 12:00 — мягкое напоминание поесть и попить, а в 20:00 — сколько осталось калорий и воды и что можно съесть.
         </div>
         <button type="button" className="btn-outline wide" disabled={busy !== "" || !net?.telegram} onClick={() => void sendTelegramReport()}>
           {busy === "telegram" ? "Отправляю…" : "Отправить отчёт за вчера"}
         </button>
-        <button type="button" className="btn-outline wide" disabled={busy !== "" || !net?.telegram} onClick={() => void sendTelegramReminder()}>
+        <button type="button" className="btn-outline wide" disabled={busy !== "" || !net?.telegram} onClick={() => void sendTelegramReminder(false)}>
           Отправить напоминание (как в 12:00)
+        </button>
+        <button type="button" className="btn-outline wide" disabled={busy !== "" || !net?.telegram} onClick={() => void sendTelegramReminder(true)}>
+          Отправить вечернее напоминание (как в 20:00)
         </button>
       </Panel>
       <button type="button" className="panel panel-link" onClick={() => setShowLogs(true)}>

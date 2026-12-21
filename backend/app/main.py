@@ -111,7 +111,7 @@ async def lifespan(app: FastAPI):
         misfire_grace_time=3600,
     )
     scheduler.add_job(refresh_norms, CronTrigger(hour=0, minute=0, timezone=ZONE), id="norms", replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=3600)
-    for job, hour in (("report", 0), ("reminder", 12)):
+    for job, hour in (("report", 0), ("reminder", 12), ("evening", 20)):
         scheduler.add_job(
             telegram_bot.scheduled,
             CronTrigger(hour=hour, minute=0, timezone=ZONE),

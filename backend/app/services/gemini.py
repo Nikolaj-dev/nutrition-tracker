@@ -70,6 +70,11 @@ INSTRUCTION = """Ты — ассистент дневника питания Ane
 - amount_text — коротко, как в меню: "~250 г", "1 кружка 300 мл", "2 шт".
 - time — "HH:MM", только если пользователь явно назвал время; иначе "".
 - Если в сообщении нет еды (вопрос, приветствие, просьба совета) — entries пустой, а в reply ответь по делу, кратко.
+- Если спрашивают, что ещё поесть или выпить сегодня («что поесть», «что съесть на ужин», «чем добрать белок») — entries пустой, ничего не записывай.
+  Смотри «Осталось на сегодня». Сначала предложи 1–3 пресета пользователя, которые влезают в остаток калорий и закрывают то, чего не хватает (чаще всего белок и клетчатку), — названия пиши как в списке пресетов, с порцией и HP.
+  Если подходящих пресетов нет или их нет вообще — так и скажи и предложи 1–3 своих простых варианта с примерным весом и HP.
+  Если лимит уже набран — честно скажи и предложи разве что овощи, воду или чай без сахара. Напомни, сколько воды осталось выпить, если её не добрано.
+  В этом случае reply — 2–5 коротких строк, без markdown.
 - reply — одна короткая фраза по-русски о том, что записано. Цифры калорий для записанного НЕ пиши — их покажет приложение. Без markdown."""
 
 
@@ -176,13 +181,40 @@ def endpoint(operation: str = "generateContent") -> tuple[str, dict[str, str]]:
     return GOOGLE_API + path, {"x-goog-api-key": settings.gemini_api_key}
 
 
+def remaining_note(targets: dict, eaten: dict) -> str:
+    """What is left to the day's norms; negative values are reported as an excess."""
+    left = targets["daily_calorie_target"] - eaten["calories"]
+    calories = f"до лимита {round(left)} HP" if left >= 0 else f"лимит превышен на {round(-left)} HP"
+    floor = targets["calorie_corridor_min"] - eaten["calories"]
+    if floor > 0:
+        calories += f", до нижней границы коридора {round(floor)} HP"
+    parts = [calories]
+    for key, target, label in (("protein", "protein_target_g", "белки"), ("fat", "fat_target_g", "жиры"), ("carbs", "carbs_target_g", "углеводы"), ("fiber", "fiber_target_g", "клетчатка")):
+        if key in eaten:
+            parts.append(f"{label} {round(max(targets[target] - eaten[key], 0))} г")
+    if "liquid_ml" in eaten:
+        parts.append(f"вода {round(max(targets['daily_water_target_ml'] - eaten['liquid_ml'], 0))} мл")
+    return "Осталось на сегодня: " + ", ".join(parts) + "."
+
+
 def context_note(day: date, now: datetime, targets: dict, eaten: dict) -> str:
     return (
         f"Сейчас {iso_seconds(now)} (Asia/Qyzylorda). Записи пойдут в день {day.isoformat()}. "
         f"Нормы: HP {targets['calorie_corridor_min']}–{targets['daily_calorie_target']}, белки {targets['protein_target_g']} г, "
-        f"жиры {targets['fat_target_g']} г, углеводы {targets['carbs_target_g']} г, клетчатка {targets['fiber_target_g']} г. "
-        f"Уже съедено за день: {round(eaten['calories'])} HP, Б {round(eaten['protein'])}, Ж {round(eaten['fat'])}, У {round(eaten['carbs'])}."
+        f"жиры {targets['fat_target_g']} г, углеводы {targets['carbs_target_g']} г, клетчатка {targets['fiber_target_g']} г, вода {targets['daily_water_target_ml']} мл. "
+        f"Уже съедено за день: {round(eaten['calories'])} HP, Б {round(eaten['protein'])}, Ж {round(eaten['fat'])}, У {round(eaten['carbs'])}. "
+        + remaining_note(targets, eaten)
     )
+
+
+def presets_note(presets) -> str:
+    """Presets as ready portions (name, amount_text, calories and macros), for suggestions of what to eat."""
+    lines = [
+        f"{row.name}" + (f" ({row.amount_text})" if row.amount_text else "")
+        + f": {round(row.calories)} HP, Б {round(row.protein)}, Ж {round(row.fat)}, У {round(row.carbs)}, клетчатка {round(row.fiber)}"
+        for row in presets[:REFERENCE_LIMIT]
+    ]
+    return ("Пресеты пользователя (готовые порции):\n" + "\n".join(lines)) if lines else "Пресетов у пользователя нет."
 
 
 def build_request(text: str, image: ChatImage | None, history: list[tuple[str, str]], note: str) -> dict:
@@ -462,19 +494,37 @@ SUPPORT_INSTRUCTION = """Ты — тёплый и тактичный помощ�
 Без упрёков, без цифр калорий, без markdown, можно один эмодзи. Верни массив из одного объекта {"phrase": "..."}."""
 
 
-async def support_phrase(summary: str) -> str:
-    """A short encouraging line for the daily report; empty string when Gemini is unavailable."""
+EVENING_INSTRUCTION = """Ты — тёплый помощник дневника питания. Сейчас 20:00. Тебе дают остаток дневной нормы и список пресетов пользователя (готовые порции).
+Предложи, что поесть до конца дня, по-русски, на «ты», 1–3 коротких строки без markdown:
+- сначала 1–3 пресета, которые влезают в остаток калорий и закрывают недостающее (чаще белок и клетчатку): название как в списке, порция и HP;
+- если подходящих пресетов нет — предложи 1–3 простых лёгких варианта на вечер с примерным весом и HP;
+- если лимит уже набран — мягко скажи, что еды на сегодня хватит, и предложи разве что овощи или чай без сахара.
+Про воду не пиши — её добавит приложение. Верни массив из одного объекта {"phrase": "..."}."""
+
+
+async def _phrase(instruction: str, text: str, task: str, limit: int = 400) -> str:
+    """One short text from Gemini; empty string when Gemini is unavailable."""
     if not configured():
         return ""
     schema = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"phrase": {"type": "STRING"}}, "required": ["phrase"]}}
-    context = {"Задача": "фраза для отчёта за день"}
+    context = {"Задача": task}
     try:
-        items, usage, elapsed = await _generate(SUPPORT_INSTRUCTION, [{"text": summary}], schema, context, "Фраза для отчёта")
+        items, usage, elapsed = await _generate(instruction, [{"text": text}], schema, context, task.capitalize())
     except GeminiError:
         return ""
-    phrase = " ".join(str(items[0].get("phrase") or "").split())[:400] if items else ""
-    log_event("gemini", "info", "Фраза для отчёта за день", phrase, {**context, **usage_details(usage)}, elapsed)
+    phrase = str(items[0].get("phrase") or "").strip()[:limit] if items else ""
+    log_event("gemini", "info", task.capitalize(), phrase, {**context, **usage_details(usage)}, elapsed)
     return phrase
+
+
+async def support_phrase(summary: str) -> str:
+    """A short encouraging line for the daily report."""
+    return " ".join((await _phrase(SUPPORT_INSTRUCTION, summary, "фраза для отчёта за день")).split())
+
+
+async def evening_suggestion(context: str) -> str:
+    """What to eat before the day ends, preferring the user's presets."""
+    return await _phrase(EVENING_INSTRUCTION, context, "вечерний совет, что поесть", 800)
 
 
 def parse_queries(items: list[dict]) -> dict[str, list[str]]:

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, messageOf } from "../api";
 import type { NetworkState, ServiceCheck } from "../types";
 
-type Props = { net: NetworkState | null; setNet: (net: NetworkState) => void; toast: (message: string) => void };
+type Props = { net: NetworkState | null; setNet: (net: NetworkState) => void; toast: (message: string) => void; onChanged: () => void };
 
 function health(check: ServiceCheck): string {
   return check.ok === null ? "off" : check.ok ? "ok" : "error";
@@ -13,10 +13,50 @@ export function networkHint(net: NetworkState | null): string {
   return net.use_proxy ? "прокси Vercel включён" : "напрямую, без прокси";
 }
 
-export function NetworkSettings({ net, setNet, toast }: Props) {
+export function servicesHint(services: ServiceCheck[] | null, checking: boolean): string {
+  if (checking && !services) return "проверяю…";
+  if (!services) return "не проверялись";
+  const used = services.filter((item) => item.ok !== null);
+  const down = used.filter((item) => !item.ok).map((item) => item.name);
+  const off = services.length - used.length;
+  const base = down.length ? `не отвечают: ${down.join(", ")}` : `все работают (${used.length})`;
+  return off ? `${base} · не используются: ${off}` : base;
+}
+
+export function ServiceList({ services, checking, onCheck }: { services: ServiceCheck[] | null; checking: boolean; onCheck: () => void }) {
+  return (
+    <>
+      {services && (
+        <ul className="service-list">
+          {services.map((item) => (
+            <li key={item.id} className={`service-row ${health(item)}`}>
+              <div className="service-head">
+                <i className="dot" />
+                <span className="service-name">{item.name}</span>
+                <span className="service-state">
+                  {item.ok === null ? "выключен" : item.ok ? "работает" : "не отвечает"}
+                  {item.ms !== null && ` · ${item.ms} мс`}
+                </span>
+              </div>
+              {item.message && <div className="item-meta">{item.message}</div>}
+              {item.ok !== true && <div className="item-meta subtle">Без него: {item.without}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="btn-outline wide" disabled={checking} onClick={onCheck}>
+        {checking ? "Проверяю…" : services ? "Проверить снова" : "Проверить внешние сервисы"}
+      </button>
+      <div className="item-meta subtle">
+        Приложение работает и без внешних сервисов: журнал, пресеты, аналитика, вес, импорт JSON и резервная база живут на сервере. Внешние
+        сервисы добавляют только чат, бота, облачные копии и иконки.
+      </div>
+    </>
+  );
+}
+
+export function NetworkSettings({ net, setNet, toast, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [services, setServices] = useState<ServiceCheck[] | null>(null);
 
   async function toggleProxy() {
     if (!net) return;
@@ -24,25 +64,12 @@ export function NetworkSettings({ net, setNet, toast }: Props) {
     try {
       const next = await api.setProxy(!net.use_proxy);
       setNet(next);
-      setServices(null);
+      onChanged();
       toast(next.use_proxy ? "Прокси включён: Gemini и Telegram через Vercel" : "Прокси выключен: Gemini и Telegram напрямую");
     } catch (reason) {
       toast(messageOf(reason, "Не удалось переключить режим"));
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function check() {
-    setChecking(true);
-    try {
-      const result = await api.checkServices();
-      setNet(result.network);
-      setServices(result.services);
-    } catch (reason) {
-      toast(messageOf(reason, "Проверка не удалась"));
-    } finally {
-      setChecking(false);
     }
   }
 
@@ -74,31 +101,6 @@ export function NetworkSettings({ net, setNet, toast }: Props) {
         </button>
       </div>
       {warning && <div className="field-error">{warning}</div>}
-      <div className="item-meta subtle">
-        Приложение работает и без внешних сервисов: журнал, пресеты, аналитика, вес, импорт JSON и резервная база живут на сервере. Внешние
-        сервисы добавляют только чат, бота, облачные копии и иконки.
-      </div>
-      <button type="button" className="btn-outline wide" disabled={checking} onClick={() => void check()}>
-        {checking ? "Проверяю…" : "Проверить внешние сервисы"}
-      </button>
-      {services && (
-        <ul className="service-list">
-          {services.map((item) => (
-            <li key={item.id} className={`service-row ${health(item)}`}>
-              <div className="service-head">
-                <i className="dot" />
-                <span className="service-name">{item.name}</span>
-                <span className="service-state">
-                  {item.ok === null ? "не используется" : item.ok ? "работает" : "не отвечает"}
-                  {item.ms !== null && ` · ${item.ms} мс`}
-                </span>
-              </div>
-              {item.message && <div className="item-meta">{item.message}</div>}
-              {item.ok !== true && <div className="item-meta subtle">Без него: {item.without}</div>}
-            </li>
-          ))}
-        </ul>
-      )}
     </>
   );
 }

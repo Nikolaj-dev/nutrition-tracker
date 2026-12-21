@@ -76,11 +76,12 @@ async def run_chat(session: AsyncSession, text: str, image: gemini.ChatImage | N
     recent = list(await session.scalars(select(ChatMessage).order_by(ChatMessage.id.desc()).limit(gemini.HISTORY_LIMIT)))
     history = [(row.role, row.text) for row in reversed(recent)]
     dashboard = await build_dashboard(session, day)
-    eaten = {"calories": dashboard["eaten_calories"], "protein": dashboard["protein"], "fat": dashboard["fat"], "carbs": dashboard["carbs"]}
-    note = gemini.context_note(day, now, dashboard["targets"], eaten)
+    eaten = {key: dashboard[key] for key in ("protein", "fat", "carbs", "fiber", "liquid_ml")} | {"calories": dashboard["eaten_calories"]}
+    presets = list(await all_presets(session))
+    note = gemini.context_note(day, now, dashboard["targets"], eaten) + "\n" + gemini.presets_note(presets)
     references = [
         gemini.Reference(row.name, row.grams_est, row.calories, row.calories_dev, row.protein, row.fat, row.carbs, row.fiber, row.water_ml)
-        for row in await all_presets(session)
+        for row in presets
         if row.grams_est > 0
     ]
 
