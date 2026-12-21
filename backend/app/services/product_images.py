@@ -154,7 +154,11 @@ def relayed(client: httpx.AsyncClient, url: str, params: dict | None = None) -> 
 
 async def download(client: httpx.AsyncClient, url: str) -> bytes:
     target, params, headers = relayed(client, url)
+    if httpx.URL(url).host in PIXABAY_HOSTS:
+        await asyncio.sleep(PIXABAY_PAUSE)
     response = await client.get(target, params=params, headers=headers)
+    if response.status_code == 429:
+        raise StockUnavailable("Pixabay: лимит запросов")
     response.raise_for_status()
     data = response.content
     if len(data) > MAX_DOWNLOAD or sniff(data) is None:
