@@ -403,16 +403,23 @@ async def check_connection() -> dict:
     return {"ok": ok, "status": response.status_code, "elapsed_ms": round(elapsed), "message": message}
 
 
-QUERIES_INSTRUCTION = """Для каждого продукта или блюда из списка дай 1–3 английских слова для поиска эмодзи-иконки по её названию.
-Названия иконок — простые английские слова: pot-of-food, steaming-bowl, hot-beverage, bowl-with-spoon, cheese-wedge, fish, cut-of-meat, droplet.
-Давай самые простые и общие слова, которые могут встретиться в таком названии, а не точный перевод.
-Примеры: «Борщ» → ["pot", "bowl", "soup"], «Гречка» → ["rice", "bowl"], «Кофе с молоком» → ["beverage", "coffee"], «Рыба жареная» → ["fish"], «Вода» → ["droplet", "water"].
+QUERIES_INSTRUCTION = """Для каждого продукта или блюда из списка дай 1–3 английских слова для поиска иконки по её названию.
+Названия иконок — простые английские слова: olive-oil, oats, stew, sausage, pot-of-food, hot-beverage, cheese-wedge, salt, herb.
+Давай простые слова, которые могут встретиться в таком названии: сам продукт по-английски и его общую категорию.
+Примеры: «Борщ» → ["soup", "stew"], «Гречка» → ["rice", "bowl"], «Масло растительное» → ["oil", "olive"], «Перец чёрный молотый» → ["pepper", "salt", "herb"], «Кофе с молоком» → ["coffee", "beverage"].
 name повторяй в точности как во входном списке."""
 
 ICON_INSTRUCTION = """Для каждого продукта выбери одну иконку, которая лучше всего его изображает.
-Выбирать можно только из общего списка иконок еды и напитков или из найденных для этого продукта (они перечислены рядом с ним).
-Если точной нет — бери ближайшую по смыслу: суп → pot-of-food, каша → bowl-with-spoon, творог → bowl-with-spoon, кофе → hot-beverage, чай → teacup-without-handle, кефир → glass-of-milk, курица → poultry-leg, говядина → cut-of-meat, колбаса → hot-dog, сахар → candy.
-Если вообще ничего не подходит — icon = "". name повторяй в точности как во входных данных."""
+Иконки записаны как набор:имя (iconito — набор иконок еды, noto — эмодзи). Отвечай ссылкой целиком, например iconito:olive-oil.
+Выбирать можно только из общего списка или из найденных для этого продукта (они перечислены рядом с ним).
+Главное правило: нельзя подставлять другой продукт, который просто похож по названию или виду. Чёрный перец — не болгарский и не острый перец, растительное масло — не вода и не капля, соль — не сахар, кефир — не вода.
+Если точной иконки нет — бери общую иконку той же категории:
+специи, соль, перец, приправы → noto:salt; растительное или любое масло для готовки → iconito:olive-oil; сливочное масло → noto:butter;
+кисломолочное (кефир, айран, ряженка, творог, сметана) → iconito:yogurt или noto:glass-of-milk; каши и крупы → iconito:oats или iconito:rice-bowl;
+супы → iconito:soup; тушёное, рагу, плов → iconito:stew; колбаса, сосиски → iconito:sausage; мука и выпечка из муки → iconito:flour или iconito:bread;
+чай → iconito:tea; кофе → iconito:coffee; вода → iconito:water; сахар → iconito:sugar.
+Если при этом в наборах есть точная иконка (например iconito:garlic для чеснока) — она всегда лучше общей.
+Если ничего честно не подходит — icon = "", тогда поставят нейтральную тарелку. name повторяй в точности как во входных данных."""
 
 
 async def _generate(system: str, parts: list[dict], schema: dict, context: dict, title: str) -> tuple[list, dict, float]:
@@ -481,7 +488,7 @@ def parse_queries(items: list[dict]) -> dict[str, list[str]]:
 
 
 async def plan_icon_queries(names: list[str]) -> dict[str, list[str]]:
-    """English words to search the icon set by name, one request for the whole batch."""
+    """English words to search the icon sets by name, one request for the whole batch."""
     if not configured() or not names:
         return {}
     schema = {
@@ -510,7 +517,7 @@ def parse_icon_choices(items: list[dict], allowed: dict[str, set[str]]) -> dict[
 
 
 async def choose_icons(offers: list[tuple[str, list[str]]], pool: list[str]) -> dict[str, str]:
-    """offers: (product, icons found for it); pool: the set's food and drink icons offered to every product."""
+    """offers: (product, refs found for it); pool: food and drink refs ("set:name") offered to every product."""
     if not configured() or not offers:
         return {}
     lines = [f"{name}" + (f" — найдено: {', '.join(found)}" if found else "") for name, found in offers]
@@ -518,7 +525,7 @@ async def choose_icons(offers: list[tuple[str, list[str]]], pool: list[str]) -> 
         "type": "ARRAY",
         "items": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}, "icon": {"type": "STRING"}}, "required": ["name", "icon"]},
     }
-    system = f"{ICON_INSTRUCTION}\nОбщий список иконок еды и напитков: {' '.join(pool)}"
+    system = f"{ICON_INSTRUCTION}\nОбщий список иконок: {' '.join(pool)}"
     context = {"Задача": "выбор иконок", "Продуктов": len(offers)}
     items, usage, elapsed = await _generate(system, [{"text": "\n".join(lines)}], schema, context, "Выбор иконок")
     choices = parse_icon_choices(items, {name: set(pool) | set(found) for name, found in offers})

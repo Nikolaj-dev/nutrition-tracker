@@ -12,7 +12,7 @@ from app.db.models import NutritionEntry, Preset, Product
 
 CATALOG_LIMIT = 200
 # image_source: "" not searched yet or nothing found, "removed" the user took the photo away and it must not come back.
-# "icon" — emoji icon from Iconify (image_ref "noto:<name>"), "user" — own photo.
+# "icon" — icon from Iconify (image_ref "iconito:<name>" or "noto:<name>"), "user" — own photo.
 PHOTO_SOURCES = ("icon", "user")
 AUTO_SOURCES = ("icon",)
 

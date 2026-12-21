@@ -111,7 +111,9 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
     product?.image_source === "user"
       ? "Ваше фото"
       : product?.image_source === "icon"
-        ? "Иконку Noto Emoji подобрал Gemini"
+        ? product.image_ref.startsWith("iconito:")
+          ? "Иконку Iconito Food подобрал Gemini"
+          : "Иконку Noto Emoji подобрал Gemini"
         : product?.image_source === "removed"
           ? "Картинка убрана"
           : "Картинка подбирается…";

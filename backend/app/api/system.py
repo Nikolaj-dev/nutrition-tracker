@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.core.config import get_settings
 from app.services import gemini, network
-from app.services.product_images import FALLBACK, ICON_SET, ICON_URL
+from app.services.product_images import FALLBACK, ICON_URL
 from app.services.telegram import TelegramError
 
 router = APIRouter(prefix="/system")
@@ -97,7 +97,8 @@ async def check_gemini() -> str:
 
 async def check_iconify() -> str:
     async with httpx.AsyncClient(timeout=CHECK_TIMEOUT) as client:
-        response = await client.get(ICON_URL.format(set=ICON_SET, name=FALLBACK["food"]))
+        prefix, _, name = FALLBACK["food"].partition(":")
+        response = await client.get(ICON_URL.format(set=prefix, name=name))
     if response.status_code != 200:
         raise RuntimeError(f"Iconify ответил {response.status_code}")
     return "отвечает"
