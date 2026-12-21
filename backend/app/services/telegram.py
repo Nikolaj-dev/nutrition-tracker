@@ -119,15 +119,16 @@ class TelegramBot:
         await self.call("sendMessage", chat_id=chat_id, text=text[:4000], **({"reply_markup": markup} if markup else {}))
 
     async def _loop(self) -> None:
-        offset, failures = 0, 0
+        offset, failures, ready = 0, 0, False
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             self.client = client
             while True:
                 try:
-                    if failures == 0 and offset == 0:
+                    if not ready:
                         await self.call("deleteWebhook")
                         await self.call("setMyCommands", commands=COMMANDS)
                         me = await self.call("getMe")
+                        ready = True
                         log_event("app", "info", f"Telegram-бот запущен: @{me.get('username', '?')}", "", {"Разрешённые ID": sorted(allowed_users()) or "никто"})
                     updates = await self.call("getUpdates", offset=offset, timeout=POLL_SECONDS, allowed_updates=["message", "callback_query"])
                     failures = 0
