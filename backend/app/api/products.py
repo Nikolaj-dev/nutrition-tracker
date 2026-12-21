@@ -133,6 +133,7 @@ async def search_product_image(name: str = Query(min_length=1, max_length=300)):
         if product.image_source == "user":
             raise HTTPException(status_code=409, detail="У продукта ваше фото — сначала удалите его")
         product.image, product.image_type, product.image_source, product.image_ref = None, "", "", ""
+        product.image_checked_at = None  # so the background retry picks the card up if this attempt is cut short
         await session.commit()
         target = (product.id, product.name, product.entry_type, "")
     found = await finder.search([target])
