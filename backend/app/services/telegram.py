@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import contextlib
-import random
 from datetime import date, timedelta
 
 import httpx
@@ -14,7 +13,6 @@ from app.db.models import ChatMessage, NutritionEntry
 from app.db.session import MainSessionLocal
 from app.services import gemini, network
 from app.services.applog import error_details, log_event
-from app.services.repository import all_presets
 
 POLL_SECONDS = 25
 TIMEOUT = httpx.Timeout(POLL_SECONDS + 20.0, connect=10.0)
@@ -33,8 +31,7 @@ HELP = (
     "/today — итоги дня\n"
     "Под каждым ответом есть кнопка «Отменить» — удалит добавленные записи.\n"
     "Спросите «что ещё поесть сегодня?» — подскажу из ваших пресетов, а если подходящих нет, предложу сам.\n\n"
-    "Каждый день в 00:00 пришлю отчёт за прошедшие сутки, в 12:00 — мягкое напоминание поесть и попить, "
-    "а в 20:00 — сколько осталось калорий и воды и что можно съесть."
+    "Каждый день в 00:00 пришлю отчёт за прошедшие сутки, если сервер в это время включён."
 )
 
 
@@ -45,12 +42,6 @@ FALLBACK_SUPPORT = {
     "over": "Вчера вышло чуть больше нормы — это нормально и бывает у всех. Сегодня просто вернёмся к привычному ритму 🌿",
     "norm": "Вчера ты уложился в норму — отличная работа! Так держать 💪",
 }
-REMINDERS = (
-    "Полдень — самое время для нормального обеда 🍲 И не забудь стакан воды.",
-    "Мягкое напоминание: поешь что-нибудь сытное и выпей воды 💧",
-    "Сделай паузу: обед и пара глотков воды — лучшая инвестиция во вторую половину дня 🌿",
-    "Привет! Середина дня — проверь, поел ли ты и сколько выпил воды 🙂",
-)
 
 
 def day_label(day: date) -> str:
@@ -106,45 +97,6 @@ def report_text(day: date, dashboard: dict) -> tuple[str, str]:
         f"Итог: {summary}",
     ]
     return "\n".join(lines), kind
-
-
-def evening_text(dashboard: dict) -> str:
-    targets, eaten = dashboard["targets"], dashboard["eaten_calories"]
-    left = targets["daily_calorie_target"] - eaten
-    lines = ["🌆 20:00 — мягкое вечернее напоминание."]
-    if not dashboard["entries"]:
-        lines.append(f"Сегодня пока ничего не записано — до лимита целых {fmt(targets['daily_calorie_target'])} HP.")
-    elif left > 0:
-        floor = targets["calorie_corridor_min"] - eaten
-        lines.append(f"Осталось {fmt(left)} HP до лимита" + (f" (до нижней границы коридора — {fmt(floor)} HP)." if floor > 0 else "."))
-    else:
-        lines.append(f"Лимит на сегодня уже набран{f' (+{fmt(-left)} HP)' if left < 0 else ''}.")
-    short = [
-        f"{label} {fmt(targets[target] - dashboard[key])} г"
-        for key, target, label in (("protein", "protein_target_g", "белки"), ("fiber", "fiber_target_g", "клетчатка"))
-        if targets[target] - dashboard[key] >= 1
-    ]
-    if short and left > 0:
-        lines.append("Не хватает: " + ", ".join(short) + ".")
-    return "\n".join(lines)
-
-
-def evening_fallback(dashboard: dict, presets: list) -> str:
-    """Suggestion without Gemini: the most protein-rich food presets that fit into what is left."""
-    left = dashboard["targets"]["daily_calorie_target"] - dashboard["eaten_calories"]
-    if left <= 0:
-        return "Еды на сегодня хватит. Если голодно — овощи или чай без сахара 🌿"
-    fits = sorted((row for row in presets if row.entry_type == "food" and 0 < row.calories <= left), key=lambda row: -row.protein)[:3]
-    if not fits:
-        return "Подойдёт что-то лёгкое и белковое: творог, яйца, кефир или овощной салат 🥗"
-    return "Можно взять из пресетов:\n" + "\n".join(f"• {row.name}" + (f" ({row.amount_text})" if row.amount_text else "") + f" · {fmt(row.calories)} HP" for row in fits)
-
-
-def water_text(dashboard: dict) -> str:
-    left = dashboard["targets"]["daily_water_target_ml"] - dashboard["liquid_ml"]
-    if left <= 0:
-        return "💧 Норму воды на сегодня ты уже выпил — отлично!"
-    return f"💧 Воды осталось выпить: {fmt(left)} мл (выпито {fmt(dashboard['liquid_ml'])} из {fmt(dashboard['targets']['daily_water_target_ml'])})."
 
 
 class TelegramError(RuntimeError):
@@ -265,37 +217,13 @@ class TelegramBot:
         log_event("app", "info", f"Telegram: отчёт за {day_label(day)} отправлен", "", {"Получателей": sent, "Фраза": "от Gemini" if phrase else "запасная"})
         return sent
 
-    async def send_reminder(self) -> int:
-        async with MainSessionLocal() as session:
-            dashboard = await build_dashboard(session, today_in_zone())
-        targets = dashboard["targets"]
-        progress = (
-            f"Сегодня записано {fmt(dashboard['eaten_calories'])} из {fmt(targets['daily_calorie_target'])} HP, жидкость {fmt(dashboard['liquid_ml'])} из {fmt(targets['daily_water_target_ml'])} мл."
-            if dashboard["entries"]
-            else "Пока ничего не записано — самое время поесть и отметить это здесь 🙂"
-        )
-        return await self.broadcast(f"☀️ {random.choice(REMINDERS)}\n\n{progress}")
-
-    async def send_evening(self) -> int:
-        async with MainSessionLocal() as session:
-            dashboard = await build_dashboard(session, today_in_zone())
-            presets = list(await all_presets(session))
-        targets = dashboard["targets"]
-        eaten = {key: dashboard[key] for key in ("protein", "fat", "carbs", "fiber", "liquid_ml")} | {"calories": dashboard["eaten_calories"]}
-        suggestion = await gemini.evening_suggestion(gemini.remaining_note(targets, eaten) + "\n" + gemini.presets_note(presets))
-        text = f"{evening_text(dashboard)}\n\n💡 {suggestion or evening_fallback(dashboard, presets)}\n\n{water_text(dashboard)}"
-        sent = await self.broadcast(text)
-        log_event("app", "info", "Telegram: вечернее напоминание отправлено", "", {"Получателей": sent, "Совет": "от Gemini" if suggestion else "запасной"})
-        return sent
-
-    async def scheduled(self, job: str) -> None:
+    async def scheduled_report(self) -> None:
         if not self.enabled or not allowed_users():
             return
-        send, title = {"report": (self.send_report, "отчёт"), "reminder": (self.send_reminder, "напоминание"), "evening": (self.send_evening, "вечернее напоминание")}[job]
         try:
-            await send()
+            await self.send_report()
         except Exception as exc:
-            log_event("app", "error", f"Telegram: не отправил {title}", f"{type(exc).__name__}: {exc}"[:300], error_details(exc))
+            log_event("app", "error", "Telegram: не отправил отчёт", f"{type(exc).__name__}: {exc}"[:300], error_details(exc))
 
     async def say(self, chat_id: int, text: str, undo: int | None = None) -> None:
         markup = {"inline_keyboard": [[{"text": "↩️ Отменить", "callback_data": f"{UNDO}{undo}"}]]} if undo else None

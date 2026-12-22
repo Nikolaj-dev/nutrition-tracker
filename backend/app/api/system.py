@@ -6,8 +6,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
-from app.core.config import get_settings
-from app.services import gemini, network
+from app.services import gemini, gemini_models, network
 from app.services.product_images import FALLBACK, ICON_URL
 from app.services.telegram import TelegramError
 
@@ -52,26 +51,6 @@ async def telegram_report(request: Request):
     return {"sent": sent}
 
 
-@router.post("/telegram/reminder")
-async def telegram_reminder(request: Request):
-    """Sends the noon reminder right away."""
-    try:
-        sent = await request.app.state.telegram.send_reminder()
-    except TelegramError as exc:
-        raise HTTPException(status_code=502, detail=f"Telegram: {exc}") from exc
-    return {"sent": sent}
-
-
-@router.post("/telegram/evening")
-async def telegram_evening(request: Request):
-    """Sends the 20:00 reminder right away: calories and water left, what to eat."""
-    try:
-        sent = await request.app.state.telegram.send_evening()
-    except TelegramError as exc:
-        raise HTTPException(status_code=502, detail=f"Telegram: {exc}") from exc
-    return {"sent": sent}
-
-
 async def probe(service: str, name: str, check: Callable[[], Awaitable[str]] | None, skipped: str = "") -> dict:
     """ok: True/False after a real request, None when the service is not set up or not used in this mode."""
     result = {"id": service, "name": name, "without": WITHOUT[service], "ok": None, "message": skipped, "ms": None}
@@ -102,7 +81,7 @@ async def check_gemini() -> str:
     result = await gemini.check_connection()
     if not result.get("ok"):
         raise RuntimeError(result.get("message") or "нет ответа")
-    return ("через прокси" if network.use_proxy() else "напрямую") + f", модель {get_settings().gemini_model}"
+    return ("через прокси" if network.use_proxy() else "напрямую") + f"; {gemini_models.summary()}"
 
 
 async def check_iconify() -> str:

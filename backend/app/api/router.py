@@ -37,6 +37,7 @@ from app.services.repository import (
 )
 
 router = APIRouter()
+STARTED_AT = now_tz()
 
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
@@ -118,7 +119,13 @@ async def build_dashboard(session: AsyncSession, selected: date) -> dict:
 
 @router.get("/health")
 async def health():
-    return {"status": "ok"}
+    now = now_tz()
+    return {
+        "status": "ok",
+        "started_at": iso_seconds(STARTED_AT),
+        "uptime_s": int((now - STARTED_AT).total_seconds()),
+        "server_time": iso_seconds(now),
+    }
 
 
 @router.get("/dashboard/today")

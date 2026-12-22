@@ -144,7 +144,7 @@ function Summary({ source, page, check, checking, onCheck }: { source: LogSource
           </>
         )}
       </div>
-      {source === "gemini" && s.model && <div className="log-summary-note">Модель: {s.model}</div>}
+      {source === "gemini" && s.model && <div className="log-summary-note">Модели: {s.model}</div>}
       {source !== "app" && (
         <>
           <button type="button" className="btn-outline wide" disabled={checking} onClick={onCheck}>
@@ -255,7 +255,7 @@ export function LogsScreen({ onClose }: { onClose: () => void }) {
 
         {error && <div className="detail-box error">{error}</div>}
         {!page && !error && <div className="muted-center">Загрузка…</div>}
-        {page && page.items.length === 0 && <div className="muted-center">{errorsOnly ? "Проблем не найдено 🎉" : "Событий пока нет"}</div>}
+        {page && page.items.length === 0 && <div className="muted-center">{errorsOnly ? "Проблем за сутки не найдено 🎉" : "За последние 24 часа событий нет"}</div>}
 
         {groups.map((group) => (
           <div key={group.day} className="log-group">
@@ -269,7 +269,7 @@ export function LogsScreen({ onClose }: { onClose: () => void }) {
             {loading ? "Загружаю…" : "Показать ещё"}
           </button>
         )}
-        <div className="item-meta center">События хранятся 30 дней. Список обновляется сам каждые 20 секунд.</div>
+        <div className="item-meta center">Показаны события за последние 24 часа. Список обновляется сам каждые 20 секунд.</div>
       </div>
     </section>
   );

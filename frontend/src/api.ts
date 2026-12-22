@@ -17,6 +17,7 @@ import type {
   Preset,
   PresetDraft,
   Product,
+  ServerHealth,
   ServicesCheck,
   Settings,
   SyncAction,
@@ -75,6 +76,7 @@ export class ApiError extends Error {
 
 const GET_TIMEOUT_MS = 12_000;
 const SYNC_EVERY_MS = 20_000;
+const HEALTH_TIMEOUT_MS = 8_000;
 
 async function request<T>(path: string, init?: RequestInit & { dev?: boolean; timeoutMs?: number }): Promise<T> {
   const { dev = isDevMode(), timeoutMs, ...rest } = init ?? {};
@@ -281,8 +283,7 @@ export const api = {
   setProxy: (use_proxy: boolean) => request<NetworkState>("/api/system/network", json("PUT", { use_proxy })),
   checkServices: () => request<ServicesCheck>("/api/system/check", { method: "POST" }),
   telegramReport: () => request<{ sent: number }>("/api/system/telegram/report", { method: "POST" }),
-  telegramReminder: () => request<{ sent: number }>("/api/system/telegram/reminder", { method: "POST" }),
-  telegramEvening: () => request<{ sent: number }>("/api/system/telegram/evening", { method: "POST" }),
+  health: () => request<ServerHealth>("/api/health", { timeoutMs: HEALTH_TIMEOUT_MS }),
   products: () => request<{ products: Product[] }>("/api/products"),
   productPhotoUpload: (name: string, photo: PhotoUpload) => request<unknown>(`/api/products/image?name=${encodeURIComponent(name)}`, json("PUT", photo)),
   productPhotoDelete: (name: string) => request<void>(`/api/products/image?name=${encodeURIComponent(name)}`, { method: "DELETE" }),

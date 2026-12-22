@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from app.core.config import get_settings
 from app.core.timeutil import iso_seconds
 from app.schemas.nutrition import EntryCreate
-from app.services import network
+from app.services import gemini_models, network
 from app.services.applog import log_event
 from app.services.catalog import name_key
 
@@ -173,9 +173,9 @@ def not_configured_reason() -> str:
     return "Gemini не настроен: режим прокси выключен, а GEMINI_API_KEY не задан на сервере"
 
 
-def endpoint(operation: str = "generateContent") -> tuple[str, dict[str, str]]:
+def endpoint(model: str, operation: str = "generateContent") -> tuple[str, dict[str, str]]:
     settings = get_settings()
-    path = f"v1beta/models/{settings.gemini_model}:{operation}"
+    path = f"v1beta/models/{model}:{operation}"
     if network.use_proxy():
         return f"{network.proxy_base()}/api/proxy?path={path}", {"x-proxy-token": settings.gemini_proxy_token}
     return GOOGLE_API + path, {"x-goog-api-key": settings.gemini_api_key}
@@ -287,7 +287,6 @@ async def analyze(
     if not configured():
         log_event("gemini", "error", "Gemini не настроен", not_configured_reason())
         raise GeminiError(not_configured_reason())
-    url, headers = endpoint()
     request = build_request(text, image, history, "\n".join(filter(None, [note, catalog_note(catalog or []), reference_note(references or [])])))
     asked = {
         "Сообщение": text or "(только фото)",
@@ -295,9 +294,9 @@ async def analyze(
         "Реплик в истории": len(history[-HISTORY_LIMIT:]),
         "Продуктов в каталоге": len(catalog or []),
         "Пресетов в справочнике": len(references or []),
-        "Модель": get_settings().gemini_model,
     }
-    response, elapsed = await post(url, headers, request, "generateContent", asked)
+    response, elapsed, model = await call("smart", request, asked)
+    asked["Модель"] = model
     if response.status_code != 200:
         message = upstream_error(response)
         log_event("gemini", "warning" if response.status_code == 429 else "error", f"Gemini ответил {response.status_code}", message, asked, elapsed)
@@ -379,6 +378,31 @@ async def post(url: str, headers: dict[str, str], payload: dict, operation: str,
     return response, elapsed
 
 
+async def call(task: str, payload: dict, context: dict) -> tuple[httpx.Response, float, str]:
+    """Tries the task's models in order: quota, overload or a retired model hands the request to the next one."""
+    response: httpx.Response | None = None
+    elapsed, model = 0.0, ""
+    for model in gemini_models.order(task):
+        url, headers = endpoint(model)
+        response, elapsed = await post(url, headers, payload, "generateContent", {**context, "Модель": model})
+        if response.status_code == 200:
+            gemini_models.mark_ok(task, model)
+            break
+        if response.status_code not in gemini_models.SWITCH_STATUSES or not reached_gemini(response):
+            break
+        state = gemini_models.pause(model, response)
+        log_event(
+            "gemini",
+            "warning",
+            f"{model}: {response.status_code}, переключаюсь на следующую модель",
+            f"{state.reason}, пауза до {gemini_models.paused_until(model)}. {upstream_error(response)}",
+            context,
+            elapsed,
+        )
+    assert response is not None
+    return response, elapsed, model
+
+
 def log_proxy(response: httpx.Response, elapsed: float, operation: str, sent: int) -> None:
     status = response.status_code
     upstream = response.headers.get("x-proxy-upstream-ms")
@@ -422,7 +446,7 @@ async def check_connection() -> dict:
     """A cheap countTokens round trip that exercises the whole chain without spending generation quota."""
     if not configured():
         return {"ok": False, "message": not_configured_reason()}
-    url, headers = endpoint("countTokens")
+    url, headers = endpoint(gemini_models.order("light")[0], "countTokens")
     payload = {"contents": [{"role": "user", "parts": [{"text": "проверка связи"}]}]}
     try:
         response, elapsed = await post(url, headers, payload, "Проверка связи", {"Операция": "countTokens"})
@@ -455,17 +479,17 @@ ICON_INSTRUCTION = """Для каждого продукта выбери одн
 
 
 async def _generate(system: str, parts: list[dict], schema: dict, context: dict, title: str) -> tuple[list, dict, float]:
-    url, headers = endpoint()
     request = {
         "system_instruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0},
     }
     for pause in (*BUSY_PAUSES, 0):
-        response, elapsed = await post(url, headers, request, "generateContent", context)
+        response, elapsed, model = await call("light", request, context)
         if response.status_code not in BUSY_STATUSES or not pause:
             break
         await asyncio.sleep(pause)
+    context["Модель"] = model
     if response.status_code != 200:
         message = upstream_error(response)
         log_event("gemini", "error", f"{title}: Gemini ответил {response.status_code}", message, context, elapsed)
@@ -494,14 +518,6 @@ SUPPORT_INSTRUCTION = """Ты — тёплый и тактичный помощ�
 Без упрёков, без цифр калорий, без markdown, можно один эмодзи. Верни массив из одного объекта {"phrase": "..."}."""
 
 
-EVENING_INSTRUCTION = """Ты — тёплый помощник дневника питания. Сейчас 20:00. Тебе дают остаток дневной нормы и список пресетов пользователя (готовые порции).
-Предложи, что поесть до конца дня, по-русски, на «ты», 1–3 коротких строки без markdown:
-- сначала 1–3 пресета, которые влезают в остаток калорий и закрывают недостающее (чаще белок и клетчатку): название как в списке, порция и HP;
-- если подходящих пресетов нет — предложи 1–3 простых лёгких варианта на вечер с примерным весом и HP;
-- если лимит уже набран — мягко скажи, что еды на сегодня хватит, и предложи разве что овощи или чай без сахара.
-Про воду не пиши — её добавит приложение. Верни массив из одного объекта {"phrase": "..."}."""
-
-
 async def _phrase(instruction: str, text: str, task: str, limit: int = 400) -> str:
     """One short text from Gemini; empty string when Gemini is unavailable."""
     if not configured():
@@ -520,11 +536,6 @@ async def _phrase(instruction: str, text: str, task: str, limit: int = 400) -> s
 async def support_phrase(summary: str) -> str:
     """A short encouraging line for the daily report."""
     return " ".join((await _phrase(SUPPORT_INSTRUCTION, summary, "фраза для отчёта за день")).split())
-
-
-async def evening_suggestion(context: str) -> str:
-    """What to eat before the day ends, preferring the user's presets."""
-    return await _phrase(EVENING_INSTRUCTION, context, "вечерний совет, что поесть", 800)
 
 
 def parse_queries(items: list[dict]) -> dict[str, list[str]]:

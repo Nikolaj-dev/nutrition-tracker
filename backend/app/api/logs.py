@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.core.timeutil import iso_seconds, now_tz
 from app.db.models import AppLog
 from app.db.session import MainSessionLocal
-from app.services import gemini, network
+from app.services import gemini, gemini_models, network
 from app.services.applog import details_of
 
 router = APIRouter(prefix="/logs")
@@ -48,7 +48,7 @@ def summarize(source: str, rows: list[AppLog]) -> dict:
     details = [details_of(row) for row in rows]
     if source == "gemini":
         summary["tokens"] = sum(int(item.get("_tokens") or 0) for item in details)
-        summary["model"] = settings.gemini_model
+        summary["model"] = gemini_models.summary()
         summary["configured"] = gemini.configured()
     if source == "proxy":
         overhead = [float(item["Прокси и сеть, мс"]) for item in details if isinstance(item.get("Прокси и сеть, мс"), (int, float))]
@@ -68,14 +68,14 @@ async def list_logs(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     before: int | None = None,
 ):
+    since = now_tz() - SUMMARY_WINDOW
     async with MainSessionLocal() as session:
-        query = select(AppLog).where(AppLog.source == source)
+        query = select(AppLog).where(AppLog.source == source, AppLog.created_at >= since)
         if errors_only:
             query = query.where(AppLog.level.in_(("warning", "error")))
         if before is not None:
             query = query.where(AppLog.id < before)
         rows = list(await session.scalars(query.order_by(AppLog.id.desc()).limit(limit + 1)))
-        since = now_tz() - SUMMARY_WINDOW
         recent = list(
             await session.scalars(
                 select(AppLog).where(AppLog.source == source, AppLog.created_at >= since).order_by(AppLog.id.desc()).limit(SUMMARY_ROWS)

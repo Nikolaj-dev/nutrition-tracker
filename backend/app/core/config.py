@@ -18,7 +18,10 @@ class Settings(BaseSettings):
     auth_cookie_secure: bool = False
     # Gemini is called through the proxy when GEMINI_PROXY_URL is set (the server's own region is blocked).
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash-lite"
+    # Models in priority order; on quota (429), overload (503) or a retired model (404) the next one answers.
+    # smart: chat, photos and voice; light: icon picking and short phrases for the bot.
+    gemini_models_smart: str = "gemini-3-flash-preview,gemini-4-helium,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-flash-lite-latest"
+    gemini_models_light: str = "gemini-3.5-flash-lite,gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-3-flash-preview,gemini-4-helium"
     gemini_proxy_url: str = ""
     gemini_proxy_token: str = ""
     # Google Drive backups use a user OAuth token: a service account has no storage quota in a personal Drive.

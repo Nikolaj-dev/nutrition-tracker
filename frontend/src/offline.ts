@@ -9,6 +9,8 @@ const CACHE_PREFIX = "anemobook-cache:";
 const CACHE_INDEX = "anemobook-cache-index";
 const CACHE_LIMIT = 120;
 const OUTBOX_KEY = "anemobook-outbox";
+const LAST_SYNC_KEY = "anemobook-last-sync";
+const LAST_ONLINE_KEY = "anemobook-last-online";
 const OFFLINE_ID = "offline-";
 
 export const NETWORK_EVENT = "anemobook-network";
@@ -38,7 +40,13 @@ export function networkState(): NetworkState {
   return { offline, pending: outbox().length };
 }
 
+/** ISO times of the last replayed outbox and of the last answer from the server; null when there was none yet. */
+export function syncTimes(): { lastSync: string | null; lastOnline: string | null } {
+  return { lastSync: localStorage.getItem(LAST_SYNC_KEY), lastOnline: localStorage.getItem(LAST_ONLINE_KEY) };
+}
+
 export function setOffline(next: boolean): void {
+  if (!next) localStorage.setItem(LAST_ONLINE_KEY, new Date().toISOString());
   if (offline === next) return;
   offline = next;
   announce();
@@ -186,7 +194,10 @@ export function flush(send: Sender, onRejected: (op: Op, reason: unknown) => voi
       saveOutbox(outbox().filter((item) => item.id !== op.id));
       sent += 1;
     }
-    if (sent > 0) window.dispatchEvent(new CustomEvent(SYNCED_EVENT, { detail: sent }));
+    if (sent > 0) {
+      localStorage.setItem(LAST_SYNC_KEY, new Date().toISOString());
+      window.dispatchEvent(new CustomEvent(SYNCED_EVENT, { detail: sent }));
+    }
     return sent;
   })().finally(() => {
     flushing = null;
