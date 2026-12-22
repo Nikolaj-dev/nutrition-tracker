@@ -110,6 +110,15 @@ class GithubClient:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             await self.repo_info(client)
             parent, base_tree = await self.head(client)
+            if parent is None:
+                # The Git Data API refuses blobs until the repo has its first commit.
+                await self.call(
+                    client,
+                    "PUT",
+                    f"/repos/{self.repo}/contents/README.md",
+                    json={"message": "AnemoBook backup", "content": base64.b64encode(README.encode("utf-8")).decode("ascii")},
+                )
+                parent, base_tree = await self.head(client)
             existing = await self.tree_paths(client, base_tree) if base_tree else set()
             entries: list[dict] = []
             written = 0
