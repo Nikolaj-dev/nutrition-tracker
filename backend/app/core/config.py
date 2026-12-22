@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     auth_cookie_secure: bool = False
     # Gemini is called through the proxy when GEMINI_PROXY_URL is set (the server's own region is blocked).
     gemini_api_key: str = ""
+    # A key from a second Google project (another account) has its own free quota; it is tried when the first is exhausted.
+    gemini_api_key_2: str = ""
+    # How many keys the Vercel proxy holds (GEMINI_API_KEY, GEMINI_API_KEY_2) for proxy mode.
+    gemini_proxy_keys: int = 1
     # Models in priority order; on quota (429), overload (503) or a retired model (404) the next one answers.
     # smart: chat, photos and voice; light: icon picking and short phrases for the bot.
     gemini_models_smart: str = "gemini-3-flash-preview,gemini-4-helium,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-flash-lite-latest"

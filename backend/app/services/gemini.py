@@ -164,7 +164,7 @@ def portion(item: dict, grams: float, reference: Reference | None) -> tuple[dict
 
 
 def configured() -> bool:
-    return network.use_proxy() if network.proxy_wanted() else bool(get_settings().gemini_api_key)
+    return network.use_proxy() if network.proxy_wanted() else bool(gemini_models.direct_keys())
 
 
 def not_configured_reason() -> str:
@@ -173,12 +173,13 @@ def not_configured_reason() -> str:
     return "Gemini не настроен: режим прокси выключен, а GEMINI_API_KEY не задан на сервере"
 
 
-def endpoint(model: str, operation: str = "generateContent") -> tuple[str, dict[str, str]]:
+def endpoint(route: gemini_models.Route, operation: str = "generateContent") -> tuple[str, dict[str, str]]:
     settings = get_settings()
-    path = f"v1beta/models/{model}:{operation}"
+    path = f"v1beta/models/{route.model}:{operation}"
     if network.use_proxy():
-        return f"{network.proxy_base()}/api/proxy?path={path}", {"x-proxy-token": settings.gemini_proxy_token}
-    return GOOGLE_API + path, {"x-goog-api-key": settings.gemini_api_key}
+        return f"{network.proxy_base()}/api/proxy?path={path}", {"x-proxy-token": settings.gemini_proxy_token, "x-gemini-key-slot": str(route.slot)}
+    keys = gemini_models.direct_keys()
+    return GOOGLE_API + path, {"x-goog-api-key": keys[route.slot - 1] if route.slot <= len(keys) else ""}
 
 
 def remaining_note(targets: dict, eaten: dict) -> str:
@@ -341,6 +342,7 @@ PROXY_STATUS = {
     405: "метод не разрешён",
     429: "лимит Gemini исчерпан",
     500: "ошибка на стороне прокси или Gemini",
+    501: "ключ этого слота не задан на прокси",
     502: "прокси не достучался до Gemini",
     503: "Gemini перегружен",
     504: "таймаут",
@@ -381,26 +383,28 @@ async def post(url: str, headers: dict[str, str], payload: dict, operation: str,
 async def call(task: str, payload: dict, context: dict) -> tuple[httpx.Response, float, str]:
     """Tries the task's models in order: quota, overload or a retired model hands the request to the next one."""
     response: httpx.Response | None = None
-    elapsed, model = 0.0, ""
-    for model in gemini_models.order(task):
-        url, headers = endpoint(model)
-        response, elapsed = await post(url, headers, payload, "generateContent", {**context, "Модель": model})
+    elapsed, label = 0.0, ""
+    for route in gemini_models.order(task):
+        label = route.label()
+        url, headers = endpoint(route)
+        response, elapsed = await post(url, headers, payload, "generateContent", {**context, "Модель": label})
         if response.status_code == 200:
-            gemini_models.mark_ok(task, model)
+            gemini_models.mark_ok(task, route)
             break
-        if response.status_code not in gemini_models.SWITCH_STATUSES or not reached_gemini(response):
+        missing_slot = response.status_code == gemini_models.MISSING_SLOT
+        if not missing_slot and (response.status_code not in gemini_models.SWITCH_STATUSES or not reached_gemini(response)):
             break
-        state = gemini_models.pause(model, response)
+        state = gemini_models.pause(route, response)
         log_event(
             "gemini",
             "warning",
-            f"{model}: {response.status_code}, переключаюсь на следующую модель",
-            f"{state.reason}, пауза до {gemini_models.paused_until(model)}. {upstream_error(response)}",
+            f"{label}: {response.status_code}, переключаюсь дальше",
+            f"{state.reason}, пауза до {gemini_models.paused_until(route)}. {upstream_error(response)}",
             context,
             elapsed,
         )
     assert response is not None
-    return response, elapsed, model
+    return response, elapsed, label
 
 
 def log_proxy(response: httpx.Response, elapsed: float, operation: str, sent: int) -> None:

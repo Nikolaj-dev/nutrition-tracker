@@ -8,6 +8,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.timeutil import as_zone
+from app.services import network
 
 # Free-tier daily quotas reset at midnight Pacific time.
 QUOTA_ZONE = ZoneInfo("America/Los_Angeles")
@@ -15,6 +16,8 @@ MINUTE_PAUSE = 60
 BUSY_PAUSE = 30
 GONE_PAUSE = 24 * 3600
 SWITCH_STATUSES = (404, 429, 500, 503, 504)
+# The proxy answers 501 when the requested key slot has no key on Vercel.
+MISSING_SLOT = 501
 
 
 @dataclass
@@ -24,8 +27,21 @@ class Pause:
     reason: str
 
 
+@dataclass(frozen=True)
+class Route:
+    model: str
+    slot: int
+
+    @property
+    def key(self) -> str:
+        return f"{self.model}#{self.slot}"
+
+    def label(self) -> str:
+        return self.model if len(slots()) == 1 else f"{self.model} (ключ {self.slot})"
+
+
 _paused: dict[str, Pause] = {}
-_last_ok: dict[str, str] = {}
+_last_ok: dict[str, Route] = {}
 
 
 def chain(task: str) -> list[str]:
@@ -36,6 +52,18 @@ def chain(task: str) -> list[str]:
     return list(dict.fromkeys(models)) or ["gemini-3.5-flash-lite"]
 
 
+def direct_keys() -> list[str]:
+    settings = get_settings()
+    return [key for key in (settings.gemini_api_key, settings.gemini_api_key_2) if key]
+
+
+def slots() -> list[int]:
+    """Key slots, numbered from 1: each key comes from its own Google project, so each has its own free quota."""
+    if network.use_proxy():
+        return list(range(1, max(1, get_settings().gemini_proxy_keys) + 1))
+    return list(range(1, len(direct_keys()) + 1)) or [1]
+
+
 def until_quota_reset() -> float:
     now = datetime.now(QUOTA_ZONE)
     reset = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
@@ -44,6 +72,8 @@ def until_quota_reset() -> float:
 
 def pause_seconds(response: httpx.Response) -> tuple[float, str]:
     status = response.status_code
+    if status == MISSING_SLOT:
+        return GONE_PAUSE, "ключ не задан на прокси"
     if status == 404:
         return GONE_PAUSE, "модель недоступна для ключа"
     if status != 429:
@@ -62,29 +92,29 @@ def pause_seconds(response: httpx.Response) -> tuple[float, str]:
     return MINUTE_PAUSE, "лимит"
 
 
-def pause(model: str, response: httpx.Response) -> Pause:
+def pause(route: Route, response: httpx.Response) -> Pause:
     seconds, reason = pause_seconds(response)
-    _paused[model] = Pause(time.time() + seconds, response.status_code, reason)
-    return _paused[model]
+    _paused[route.key] = Pause(time.time() + seconds, response.status_code, reason)
+    return _paused[route.key]
 
 
-def order(task: str) -> list[str]:
-    """Models free to try, in priority order; when all are paused, the one that frees up first."""
+def order(task: str) -> list[Route]:
+    """Routes free to try: the best model on every key first, then the next model; when all are paused, the one that frees up first."""
     now = time.time()
-    models = chain(task)
-    free = [model for model in models if model not in _paused or _paused[model].until <= now]
+    routes = [Route(model, slot) for model in chain(task) for slot in slots()]
+    free = [route for route in routes if route.key not in _paused or _paused[route.key].until <= now]
     if free:
         return free
-    return [min(models, key=lambda model: _paused[model].until)]
+    return [min(routes, key=lambda route: _paused[route.key].until)]
 
 
-def mark_ok(task: str, model: str) -> None:
-    _paused.pop(model, None)
-    _last_ok[task] = model
+def mark_ok(task: str, route: Route) -> None:
+    _paused.pop(route.key, None)
+    _last_ok[task] = route
 
 
-def paused_until(model: str) -> str:
-    return as_zone(datetime.fromtimestamp(_paused[model].until).astimezone()).strftime("%H:%M")
+def paused_until(route: Route) -> str:
+    return as_zone(datetime.fromtimestamp(_paused[route.key].until).astimezone()).strftime("%H:%M")
 
 
 def status() -> dict:
@@ -92,10 +122,12 @@ def status() -> dict:
     return {
         "smart": chain("smart"),
         "light": chain("light"),
-        "last_used": dict(_last_ok),
+        "keys": len(slots()),
+        "last_used": {task: route.label() for task, route in _last_ok.items()},
         "paused": [
-            {"model": model, "reason": state.reason, "status": state.status, "until": paused_until(model)}
-            for model, state in _paused.items()
+            {"model": key.replace("#", " (ключ ") + ")" if len(slots()) > 1 else key.split("#")[0], "reason": state.reason, "status": state.status,
+             "until": as_zone(datetime.fromtimestamp(state.until).astimezone()).strftime("%H:%M")}
+            for key, state in _paused.items()
             if state.until > now
         ],
     }
@@ -103,8 +135,9 @@ def status() -> dict:
 
 def summary() -> str:
     state = status()
-    current = state["last_used"].get("smart") or order("smart")[0]
-    text = f"чат: {current}, фоновые задачи: {state['last_used'].get('light') or order('light')[0]}"
+    smart = state["last_used"].get("smart") or order("smart")[0].label()
+    light = state["last_used"].get("light") or order("light")[0].label()
+    text = f"ключей: {state['keys']}; чат: {smart}, фоновые задачи: {light}"
     if state["paused"]:
         text += "; на паузе: " + ", ".join(f"{item['model']} ({item['reason']} до {item['until']})" for item in state["paused"])
     return text

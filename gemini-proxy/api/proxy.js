@@ -16,7 +16,12 @@ function tokenMatches(received) {
 export default async function handler(req, res) {
   if (!tokenMatches(req.headers["x-proxy-token"])) return res.status(401).json({ error: "unauthorized" });
   if (req.method !== "POST") return res.status(405).json({ error: "method not allowed" });
-  if (!process.env.GEMINI_API_KEY) return res.status(500).json({ error: "GEMINI_API_KEY is not set" });
+  // Slot 1 is GEMINI_API_KEY, slot N is GEMINI_API_KEY_N: keys from different Google projects have separate quotas.
+  const slot = String(req.headers["x-gemini-key-slot"] || "1");
+  if (!/^[1-9]$/.test(slot)) return res.status(400).json({ error: "bad key slot" });
+  const keyName = slot === "1" ? "GEMINI_API_KEY" : `GEMINI_API_KEY_${slot}`;
+  const apiKey = process.env[keyName];
+  if (!apiKey) return res.status(slot === "1" ? 500 : 501).json({ error: `${keyName} is not set` });
 
   const path = String(req.query.path || "");
   if (!ALLOWED_PATH.test(path)) return res.status(400).json({ error: "path is not allowed" });
@@ -28,7 +33,7 @@ export default async function handler(req, res) {
   try {
     upstream = await fetch(UPSTREAM + path, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(req.body ?? {}),
     });
   } catch (error) {
