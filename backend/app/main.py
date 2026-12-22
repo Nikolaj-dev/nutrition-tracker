@@ -1,12 +1,14 @@
 import logging
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.auth import PUBLIC_PATHS, auth_enabled, is_authenticated
 from app.api.auth import router as auth_router
@@ -201,3 +203,6 @@ app.include_router(chat_router, prefix="/api")
 app.include_router(logs_router, prefix="/api")
 app.include_router(products_router, prefix="/api")
 app.include_router(system_router, prefix="/api")
+
+if get_settings().frontend_dist and Path(get_settings().frontend_dist, "index.html").is_file():
+    app.mount("/", StaticFiles(directory=get_settings().frontend_dist, html=True), name="frontend")

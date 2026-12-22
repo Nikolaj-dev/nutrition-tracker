@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # Telegram is blocked in the server's region: the bot talks to it through the same Vercel proxy as Gemini.
     telegram_bot_token: str = ""
     telegram_allowed_users: str = ""
+    # Local run without nginx (start.bat): the backend serves the built frontend from this folder.
+    frontend_dist: str = ""
 
 
 @lru_cache

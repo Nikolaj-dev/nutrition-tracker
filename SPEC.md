@@ -267,6 +267,11 @@ Gemini возвращает не итоговые калории, а вес по
 
 ## Блок 6. Деплой и инфраструктура (Docker Compose)
 
+### 6.0. Локальный запуск без Docker (`start.bat`)
+* `start.bat` → `scripts/local.ps1 start`: свой кластер PostgreSQL в `local/pgdata` (портативный PostgreSQL, папка `bin` — `C:\Users\77774\pgsql\pgsql\bin` или переменная `PG_BIN`; `initdb` с доверием только для localhost, порт 5442), базы `nutrition_db` и `nutrition_backups` в нём; пересборка интерфейса, если исходники новее `frontend/dist` (`start.bat --rebuild` — принудительно); переменные из корневого `.env` (кроме `SERVER_*`), адреса баз и `FRONTEND_DIST`; `alembic upgrade head`; uvicorn на `http://localhost:8000`, бэкенд сам отдаёт интерфейс (`FRONTEND_DIST`, `StaticFiles`). Ctrl+C или `stop.bat` — остановить бэкенд и PostgreSQL.
+* Локальная версия работает вместо сервера: Telegram-бот и Google Drive включены (`TELEGRAM_ALLOWED_USERS` — в локальном `.env`). Пока она запущена, сервер нужно остановить: бот не может получать сообщения в двух местах, а бэкапы будут перетирать друг друга. Первый запуск с пустыми базами сам восстанавливает данные с Google Drive (5.4); перенос в обратную сторону — полной копией одним файлом (5.5).
+* `local/` не попадает в git.
+
 ### 6.1. Структура репозитория
 ```text
 nutrition-tracker/
