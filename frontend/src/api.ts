@@ -272,6 +272,7 @@ export const api = {
   backupNow: () => request<SyncAction>("/api/sync/now", { method: "POST" }),
   restoreAll: () => request<SyncAction>("/api/sync/restore-all", { method: "POST" }),
   restoreDrive: () => request<SyncAction>("/api/sync/restore-drive", { method: "POST" }),
+  restoreGithub: () => request<SyncAction>("/api/sync/restore-github", { method: "POST" }),
   exportFull: () => request<unknown>("/api/sync/export"),
   restoreFile: (text: string) => request<SyncAction>("/api/sync/restore-file", { method: "POST", body: text }),
   syncInbox: () => request<SyncAction>("/api/sync/inbox", { method: "POST" }),

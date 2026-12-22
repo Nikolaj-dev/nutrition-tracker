@@ -6,7 +6,7 @@ export type ServerHealth = { status: string; started_at: string; uptime_s: numbe
 export type AuthState = { enabled: boolean; authenticated: boolean };
 
 export type NetworkState = { use_proxy: boolean; proxy_configured: boolean; direct_gemini: boolean; telegram: boolean; drive: boolean };
-export type ServiceId = "gemini" | "proxy" | "telegram" | "drive" | "iconify";
+export type ServiceId = "gemini" | "proxy" | "telegram" | "drive" | "github" | "iconify";
 export type ServiceCheck = { id: ServiceId; name: string; ok: boolean | null; message: string; ms: number | null; without: string };
 export type ServicesCheck = { network: NetworkState; services: ServiceCheck[] };
 
@@ -167,7 +167,10 @@ export type SyncStatus = {
   entries_count: number;
   recent_logs: SyncLog[];
   drive: DriveStatus;
+  github: GithubStatus;
 };
+
+export type GithubStatus = { enabled: boolean; last_success_at: string | null; last_error: string; pending_days: number; repo: string };
 
 export type InboxStatus = { checked_at: string | null; error: string; imported_total: number };
 

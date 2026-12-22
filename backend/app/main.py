@@ -24,6 +24,7 @@ from app.db.session import SessionLocal, dev_engine, dev_mode, engine
 from app.services import applog, gemini, network, product_images
 from app.services.dev_seed import ensure_dev_data
 from app.services.gdrive import DriveBackup
+from app.services.github_backup import GithubBackup
 from app.services.mirror import MirrorService
 from app.services.repository import count_entries, ensure_settings, sync_current_weight
 from app.services.telegram import TelegramBot
@@ -36,7 +37,8 @@ logger = logging.getLogger(__name__)
 DEV_HEADER = "x-dev-mode"
 
 drive_backup = DriveBackup()
-mirror_service = MirrorService(drive_backup)
+github_backup = GithubBackup()
+mirror_service = MirrorService(drive_backup, github_backup)
 telegram_bot = TelegramBot(mirror_service)
 db_log_handler = applog.DatabaseLogHandler()
 
@@ -67,6 +69,9 @@ async def prepare_storage() -> None:
     if empty and mirrored:
         applog.log_event("app", "warning", "Основная база пуста — восстанавливаю из резервной", f"Дней в зеркале: {mirrored}")
         await mirror_service.restore_all()
+    elif empty and github_backup.enabled:
+        applog.log_event("app", "warning", "Обе базы пусты — восстанавливаю с GitHub", "")
+        await mirror_service.restore_from_github()
     elif empty and drive_backup.enabled:
         # A brand-new server: both databases are empty, so the Drive copy is the only one left.
         applog.log_event("app", "warning", "Обе базы пусты — восстанавливаю с Google Drive", "")
@@ -78,12 +83,15 @@ async def lifespan(app: FastAPI):
     app.state.mirror = mirror_service
     app.state.telegram = telegram_bot
     app.state.drive = drive_backup
+    app.state.github = github_backup
     applog.writer.start()
     logging.getLogger().addHandler(db_log_handler)
     if not auth_enabled():
         applog.log_event("app", "warning", "Вход без пароля", "AUTH_PASSWORD пуст — API открыт без логина")
     drive_backup.start()
+    github_backup.start()
     logger.info("google drive backup %s", "enabled" if drive_backup.enabled else "disabled (no token or folder id)")
+    logger.info("github backup %s", "enabled" if github_backup.enabled else "disabled (no token or repo)")
     await prepare_storage()
     await refresh_norms()
     try:
@@ -131,6 +139,7 @@ async def lifespan(app: FastAPI):
         details={
             "Вход по паролю": "включён" if auth_enabled() else "выключен",
             "Google Drive": "включён" if drive_backup.enabled else "не настроен",
+            "GitHub": "включён" if github_backup.enabled else "не настроен",
             "Режим прокси": "включён" if network.proxy_wanted() else "выключен",
             "Gemini": ("через прокси" if network.use_proxy() else "напрямую") if gemini.configured() else "не настроен",
             "Модели чата": settings.gemini_models_smart,
@@ -147,6 +156,7 @@ async def lifespan(app: FastAPI):
         await product_images.finder.stop()
         await telegram_bot.stop()
         await drive_backup.stop()
+        await github_backup.stop()
         logging.getLogger().removeHandler(db_log_handler)
         await applog.writer.stop()
         await engine.dispose()

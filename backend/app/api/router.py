@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.timeutil import ZONE, as_zone, iso_seconds, now_tz, num, today_in_zone
 from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WeightLog
 from app.db.session import dev_mode, get_session
@@ -447,6 +448,12 @@ async def restore_drive(request: Request):
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
+@router.post("/sync/restore-github")
+async def restore_github(request: Request):
+    result = await mirror_of(request).restore_from_github()
+    return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
+
+
 @router.get("/sync/status")
 async def sync_status(request: Request, session: AsyncSession = Depends(get_session)):
     last_import = await latest_log(session, IMPORT_TYPES)
@@ -470,6 +477,7 @@ async def sync_status(request: Request, session: AsyncSession = Depends(get_sess
         "entries_count": await count_entries(session),
         "recent_logs": [log_payload(row) for row in await recent_logs(session, 5)],
         "drive": drive_payload(mirror_of(request).drive, mirror_of(request).inbox),
+        "github": github_payload(mirror_of(request).github),
     }
 
 
@@ -488,4 +496,17 @@ def drive_payload(drive, inbox) -> dict:
         "last_error": status.last_error,
         "pending_days": status.pending_days,
         "inbox": inbox_state,
+    }
+
+
+def github_payload(github) -> dict:
+    if github is None or not github.enabled:
+        return {"enabled": False, "last_success_at": None, "last_error": "", "pending_days": 0, "repo": ""}
+    status = github.status
+    return {
+        "enabled": True,
+        "last_success_at": iso_seconds(status.last_success_at) if status.last_success_at else None,
+        "last_error": status.last_error,
+        "pending_days": status.pending_days,
+        "repo": get_settings().github_backup_repo,
     }

@@ -43,6 +43,7 @@ services:
       BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL:-postgresql+asyncpg://backup_user:backup_password@backup_db:5432/nutrition_backups}
       SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-8}
       GOOGLE_TOKEN_PATH: /app/secrets/token.json
+      GITHUB_TOKEN_PATH: /app/secrets/github_token
     volumes:
       - ./secrets:/app/secrets:ro
     depends_on:

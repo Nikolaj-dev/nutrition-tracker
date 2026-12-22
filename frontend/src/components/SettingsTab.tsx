@@ -50,7 +50,7 @@ const GOAL_GROUPS: { title: string; fields: GoalField[] }[] = [
   },
 ];
 type Report = { section: SettingsSection; ok: boolean; text: string };
-type Restore = "backup" | "drive" | "file";
+type Restore = "backup" | "drive" | "github" | "file";
 type Health = "ok" | "warn" | "error" | "off";
 
 const RESTORE_TEXT: Record<Restore, { title: string; text: string }> = {
@@ -61,6 +61,10 @@ const RESTORE_TEXT: Record<Restore, { title: string; text: string }> = {
   drive: {
     title: "Восстановить с Google Drive?",
     text: "Текущие записи, вода и вес будут удалены и собраны заново из файлов в папке бэкапов на Google Drive. Пресеты и цели тоже возьмутся оттуда, а резервная база обновится под восстановленные данные.",
+  },
+  github: {
+    title: "Восстановить с GitHub?",
+    text: "Текущие записи, вода и вес будут удалены и собраны заново из закрытого репозитория бэкапов на GitHub. Пресеты, цели, каталог и фото тоже возьмутся оттуда, а резервная база обновится под восстановленные данные.",
   },
   file: {
     title: "Восстановить из файла?",
@@ -82,6 +86,15 @@ function driveHealth(status: SyncStatus | null): { health: Health; text: string 
   if (drive.last_error) return { health: "error", text: "ошибка" };
   if (drive.pending_days) return { health: "warn", text: `в очереди ${drive.pending_days} дн.` };
   return drive.last_success_at ? { health: "ok", text: formatStamp(drive.last_success_at) } : { health: "warn", text: "ждёт выгрузки" };
+}
+
+function githubHealth(status: SyncStatus | null): { health: Health; text: string } {
+  if (!status) return { health: "off", text: "—" };
+  const github = status.github;
+  if (!github?.enabled) return { health: "off", text: "не настроен" };
+  if (github.last_error) return { health: "error", text: "ошибка" };
+  if (github.pending_days) return { health: "warn", text: `в очереди ${github.pending_days} дн.` };
+  return github.last_success_at ? { health: "ok", text: formatStamp(github.last_success_at) } : { health: "warn", text: "ждёт выгрузки" };
 }
 
 type Props = Shared & { focus: SettingsSection | null };
@@ -295,6 +308,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
       return;
     }
     if (source === "drive") void runAction("restore-drive", api.restoreDrive, "История восстановлена с Google Drive", "Восстановление не выполнено");
+    else if (source === "github") void runAction("restore-github", api.restoreGithub, "История восстановлена с GitHub", "Восстановление не выполнено");
     else void runAction("restore", api.restoreAll, "История восстановлена", "Восстановление не выполнено");
   }
 
@@ -331,13 +345,14 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
 
   const backup = backupHealth(status);
   const drive = driveHealth(status);
+  const github = githubHealth(status);
   const reportFor = (section: SettingsSection) =>
     report?.section === section && <div className={`detail-box ${report.ok ? "ok" : "error"} pre-line`}>{report.text}</div>;
   const goalSummary = norms
     ? `${ru(norms.calorie_corridor_min)}–${ru(norms.daily_calorie_target)} HP · вода ${ru(norms.daily_water_target_ml)} мл · по весу ${ru(norms.current_weight_kg)} кг`
     : "считаются по весу";
   const basis = norms?.basis;
-  const backupSummary = devMode ? "в DEV-режиме не используются" : `база: ${backup.text} · Drive: ${drive.text}`;
+  const backupSummary = devMode ? "в DEV-режиме не используются" : `база: ${backup.text} · GitHub: ${github.text}`;
   const logs = status?.recent_logs ?? [];
   const inboxSummary = devMode
     ? "в DEV-режиме не используется"
@@ -360,9 +375,9 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
           <span className="stat-label"><i className="dot" />Резервная база</span>
           <span className="stat-value small">{devMode ? "DEV" : backup.text}</span>
         </button>
-        <button type="button" className={`stat-tile ${devMode ? "off" : drive.health}`} onClick={() => openSection("backup")}>
-          <span className="stat-label"><i className="dot" />Google Drive</span>
-          <span className="stat-value small">{devMode ? "DEV" : drive.text}</span>
+        <button type="button" className={`stat-tile ${devMode ? "off" : github.health}`} onClick={() => openSection("backup")}>
+          <span className="stat-label"><i className="dot" />GitHub</span>
+          <span className="stat-value small">{devMode ? "DEV" : github.text}</span>
         </button>
       </div>
 
@@ -447,6 +462,20 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
           {status?.drive.last_error && <div className="field-error">{status.drive.last_error}</div>}
         </div>
 
+        <div className={`source-card ${github.health}`}>
+          <div className="source-head">
+            <span className="source-ico">🐙</span>
+            <span className="source-title">
+              GitHub
+              <span className="source-sub">{status?.github.repo || "закрытый репозиторий"}: дни, цели, пресеты, фото</span>
+            </span>
+            <i className="dot big" />
+          </div>
+          <div className="sys-row"><span>Последняя выгрузка</span><span>{status?.github.last_success_at ? formatStamp(status.github.last_success_at) : github.text}</span></div>
+          {!!status?.github.pending_days && <div className="sys-row"><span>В очереди</span><span>{status.github.pending_days} дн.</span></div>}
+          {status?.github.last_error && <div className="field-error">{status.github.last_error}</div>}
+        </div>
+
         <button
           type="button"
           className="btn-primary wide"
@@ -455,7 +484,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
         >
           {busy === "backup" ? "Выгружаю…" : "Сделать бэкап сейчас"}
         </button>
-        <div className="item-meta center">Обновит резервную базу и выгрузит все дни на Google Drive. Плановый бэкап — каждые 8 часов.</div>
+        <div className="item-meta center">Обновит резервную базу и выгрузит все дни на GitHub и Google Drive. Плановый бэкап — каждые 8 часов.</div>
 
         <div className="sub-title">Восстановление</div>
         <div className="restore-grid">
@@ -464,6 +493,9 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
           </button>
           <button type="button" className="btn-sm danger" disabled={busy !== "" || devMode || !status?.drive.enabled} onClick={() => setConfirmRestore("drive")}>
             {busy === "restore-drive" ? "Читаю Drive…" : "С Google Drive"}
+          </button>
+          <button type="button" className="btn-sm danger" disabled={busy !== "" || devMode || !status?.github.enabled} onClick={() => setConfirmRestore("github")}>
+            {busy === "restore-github" ? "Читаю GitHub…" : "С GitHub"}
           </button>
           <button type="button" className="btn-sm danger" disabled={busy !== "" || devMode} onClick={() => restoreInput.current?.click()}>
             {busy === "restore-file" ? "Восстанавливаю…" : "Из файла"}

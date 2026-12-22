@@ -19,6 +19,7 @@ WITHOUT = {
     "proxy": "В режиме прокси пропадут Gemini и Telegram-бот. Остальное приложение работает.",
     "telegram": "Бот молчит. Всё остальное работает, записывать можно в приложении.",
     "drive": "Копии в облако ждут в очереди и догоняют, когда Drive вернётся. Основная и резервная базы на сервере работают.",
+    "github": "Копии на GitHub ждут в очереди. Основная и резервная базы и Google Drive работают.",
     "iconify": "Новые продукты остаются без иконки, подбор повторится сам. Уже скачанные иконки хранятся в базе.",
 }
 
@@ -97,13 +98,14 @@ async def check_iconify() -> str:
 async def check_services(request: Request):
     """Pings every external service at once, so the settings screen can show what works right now."""
     status = network.status()
-    bot, drive = request.app.state.telegram, request.app.state.drive
+    bot, drive, github = request.app.state.telegram, request.app.state.drive, request.app.state.github
     proxy_note = "" if status["use_proxy"] else "режим прокси выключен — не используется"
     results = await asyncio.gather(
         probe("gemini", "Gemini", check_gemini if gemini.configured() else None, gemini.not_configured_reason()),
         probe("proxy", "Прокси Vercel", check_proxy if status["proxy_configured"] else None, "не настроен на сервере"),
         probe("telegram", "Telegram-бот", (lambda: bot.ping(CHECK_TIMEOUT)) if bot.enabled else None, "TELEGRAM_BOT_TOKEN не задан"),
         probe("drive", "Google Drive", (lambda: drive.client.ping(CHECK_TIMEOUT)) if drive.enabled else None, "не настроен на сервере"),
+        probe("github", "GitHub (бэкап)", (lambda: github.client.ping(CHECK_TIMEOUT)) if github.enabled else None, "не настроен на сервере"),
         probe("iconify", "Iconify (иконки)", check_iconify),
     )
     if proxy_note:

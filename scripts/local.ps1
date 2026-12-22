@@ -109,6 +109,7 @@ Import-DotEnv
 $env:DATABASE_URL = "postgresql+asyncpg://postgres@localhost:$PgPort/nutrition_db"
 $env:BACKUP_DATABASE_URL = "postgresql+asyncpg://postgres@localhost:$PgPort/nutrition_backups"
 $env:GOOGLE_TOKEN_PATH = Join-Path $Root "secrets\token.json"
+$env:GITHUB_TOKEN_PATH = Join-Path $Root "secrets\github_token"
 $env:FRONTEND_DIST = $Dist
 $env:PYTHONUNBUFFERED = "1"
 $env:PYTHONIOENCODING = "utf-8"

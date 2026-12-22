@@ -15,6 +15,7 @@ from app.services import catalog
 from app.services.applog import error_details, log_event
 from app.services.backup import TARGET_KEYS, build_daily_backup, preset_document, settings_document
 from app.services.gdrive import DriveBackup, inbox_payload
+from app.services.github_backup import GithubBackup
 from app.services.json_import import assign_missing_ids, parse_entries
 from app.services.repository import (
     add_log,
@@ -55,6 +56,7 @@ SYNC_TITLES = {
     "backup_push": "Обновление зеркала",
     "disaster_restore": "Восстановление из резервной базы",
     "drive_restore": "Восстановление с Google Drive",
+    "github_restore": "Восстановление с GitHub",
     "nutrition_wipe": "Очистка данных о питании",
     "file_restore": "Восстановление из файла",
 }
@@ -73,9 +75,10 @@ class InboxStatus:
 
 
 class MirrorService:
-    def __init__(self, drive: DriveBackup | None = None) -> None:
+    def __init__(self, drive: DriveBackup | None = None, github: GithubBackup | None = None) -> None:
         self.lock = asyncio.Lock()
         self.drive = drive
+        self.github = github
         self.inbox = InboxStatus()
 
     async def _log(self, sync_type: str, status: str, items_processed: int, details: str) -> None:
@@ -140,6 +143,31 @@ class MirrorService:
         async with self.lock:
             result = await self._restore_unlocked()
         await self._log("disaster_restore", result.status, result.items_processed, result.details)
+        return result
+
+    async def restore_from_github(self) -> MirrorResult:
+        if dev_mode.get():
+            return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
+        if self.github is None or not self.github.enabled:
+            return MirrorResult("error", 0, "GitHub-бэкап не настроен на сервере")
+        async with self.lock:
+            result = await self._restore_github_unlocked()
+        await self._log("github_restore", result.status, result.items_processed, result.details)
+        return result
+
+    async def _restore_github_unlocked(self) -> MirrorResult:
+        try:
+            files, documents = await self.github.fetch_all()
+            days = [parse_mirror(day, payload) for day, payload in sorted(files.items())]
+        except Exception as exc:
+            return MirrorResult("error", 0, clip(f"Не удалось прочитать GitHub: {exc}"))
+        if not days and not documents:
+            return MirrorResult("error", 0, "На GitHub нет бэкапов — текущие данные не тронуты")
+        result = await self._apply_restore(days, documents)
+        if result.status == "success":
+            backup = await self._push_all_unlocked(to_drive=False)
+            if backup.status != "success":
+                result.details += f" Резервная база не обновлена: {backup.details}"
         return result
 
     async def restore_from_drive(self) -> MirrorResult:
@@ -229,6 +257,8 @@ class MirrorService:
             payloads, documents = await collect(days, generated, photos)
             if self.drive is not None and to_drive:
                 self.drive.enqueue(payloads, documents)
+            if self.github is not None and to_drive:
+                self.github.enqueue(payloads, documents)
             async with BackupSessionLocal() as backup:
                 for day, payload in payloads.items():
                     if payload is None:
@@ -333,6 +363,9 @@ class MirrorService:
                 if self.drive is not None and self.drive.enabled:
                     drive_days, _ = await self.drive.client.fetch_all()
                     days.update(drive_days)
+                if self.github is not None and self.github.enabled:
+                    github_days, _ = await self.github.client.fetch_all()
+                    days.update(github_days)
             except Exception as exc:
                 return MirrorResult("error", 0, clip(f"Ничего не удалено: не удалось собрать дни бэкапов: {exc}"))
             async with SessionLocal() as session:
