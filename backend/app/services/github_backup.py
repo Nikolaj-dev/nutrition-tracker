@@ -79,7 +79,8 @@ class GithubClient:
 
     async def head(self, client: httpx.AsyncClient) -> tuple[str | None, str | None]:
         response = await client.get(f"{API}/repos/{self.repo}/git/ref/heads/main", headers=self.headers())
-        if response.status_code == 404:
+        # An empty repo answers 409, a missing branch answers 404.
+        if response.status_code in (404, 409):
             return None, None
         if response.status_code >= 400:
             raise GithubError(f"GitHub GET ref {response.status_code}: {response.text[:200]}")
