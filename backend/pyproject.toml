@@ -1,0 +1,19 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 160
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+# Errors, unused/undefined names, import order, likely bugs, outdated syntax, async pitfalls, simplifications.
+select = ["E", "W", "F", "I", "B", "UP", "ASYNC", "SIM", "RUF", "C4", "PIE"]
+# E501: long lines are part of the code style here; RUF001-003: Cyrillic text in strings and comments is intended.
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Body", "fastapi.File", "fastapi.Header", "fastapi.Path"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011"]
