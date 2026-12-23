@@ -2,6 +2,7 @@
 
 from datetime import date as Date
 from datetime import datetime, time
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -13,8 +14,9 @@ from app.api.router import build_dashboard, create_entry_row, mirror_of
 from app.core.timeutil import ZONE, iso_seconds, now_tz, today_in_zone
 from app.db.models import ChatMessage
 from app.db.session import get_session
-from app.services import catalog, gemini
-from app.services.repository import all_presets
+from app.services import catalog, gemini, meal_plan
+from app.services.catalog import name_key
+from app.services.repository import all_dishes
 
 router = APIRouter()
 
@@ -86,15 +88,21 @@ async def run_chat(session: AsyncSession, text: str, image: gemini.ChatImage | N
     history = [(row.role, row.text) for row in reversed(recent)]
     dashboard = await build_dashboard(session, day)
     eaten_today = {key: dashboard[key] for key in ("protein", "fat", "carbs", "fiber", "liquid_ml")} | {"calories": dashboard["eaten_calories"]}
-    presets = list(await all_presets(session))
-    note = gemini.context_note(day, now, dashboard["targets"], eaten_today) + "\n" + gemini.presets_note(presets)
+    dishes = list(await all_dishes(session)) + [SimpleNamespace(**dish) for dish in await meal_plan.visible_dishes(session)]
+    note = gemini.context_note(day, now, dashboard["targets"], eaten_today) + "\n" + gemini.menu_note(dishes)
     references = [
         gemini.Reference(row.name, row.grams_est, row.calories, row.calories_dev, row.protein, row.fat, row.carbs, row.fiber, row.water_ml)
-        for row in presets
+        for row in dishes
         if row.grams_est > 0
     ]
+    catalog_names = await catalog.names(session)
+    seen = {name_key(name) for name in catalog_names}
+    for product in meal_plan.products():
+        if product["key"] not in seen:
+            catalog_names.append(product["name"])
+            seen.add(product["key"])
 
-    analysis = await gemini.analyze(text, image, history, note, day, fallback_time, references, await catalog.names(session))
+    analysis = await gemini.analyze(text, image, history, note, day, fallback_time, references, catalog_names[:200])
 
     items = []
     for entry, source in zip(analysis.entries, analysis.sources):

@@ -10,18 +10,18 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.timeutil import month_cluster, now_tz, week_cluster
 from app.db.backup import BackupDocument, BackupSessionLocal, DailyMirror
-from app.db.models import ChatMessage, NutritionEntry, Preset, Product, UserSettings, WaterLog, WeightLog
+from app.db.models import ChatMessage, Dish, NutritionEntry, Product, UserSettings, WaterLog, WeightLog
 from app.db.session import SessionLocal, dev_mode
-from app.schemas.nutrition import EntryIn, PresetCreate
+from app.schemas.nutrition import DishCreate, EntryIn
 from app.services import catalog
 from app.services.applog import error_details, log_event
-from app.services.backup import TARGET_KEYS, build_daily_backup, preset_document, settings_document
+from app.services.backup import TARGET_KEYS, build_daily_backup, dish_document, settings_document
 from app.services.gdrive import DriveBackup, inbox_payload
 from app.services.github_backup import GithubBackup
 from app.services.json_import import assign_missing_ids, parse_entries
 from app.services.repository import (
     add_log,
-    all_presets,
+    all_dishes,
     dates_with_data,
     sync_current_weight,
     default_settings,
@@ -53,7 +53,7 @@ class MirrorResult:
 DEV_BACKUP_SKIPPED = "Dev-режим: резервная база не используется."
 FULL_FORMAT = "anemobook-full-backup"
 FULL_VERSION = 1
-FULL_DOCUMENTS = ("settings", "presets", "products", "photos")
+FULL_DOCUMENTS = ("settings", "menu", "products", "photos")
 SYNC_TITLES = {
     "json_import": "Импорт JSON",
     "manual_backup": "Ручной бэкап",
@@ -314,6 +314,8 @@ class MirrorService:
                             set_={"payload": statement.excluded.payload, "updated_at": statement.excluded.updated_at},
                         )
                     )
+                if "menu" in documents:
+                    await backup.execute(delete(BackupDocument).where(BackupDocument.key == "presets"))
                 await backup.commit()
         except Exception as exc:
             details = clip(f"Не удалось записать в резервную базу: {exc}")
@@ -339,7 +341,7 @@ class MirrorService:
         return await self._apply_restore(days, documents)
 
     async def export_full(self) -> dict:
-        """Вся база одним документом: зеркало каждого дня, настройки, пресеты, продукты и фото."""
+        """Вся база одним документом: зеркало каждого дня, настройки, меню, продукты и фото."""
         generated = now_tz()
         async with self.lock:
             async with SessionLocal() as session:
@@ -373,7 +375,7 @@ class MirrorService:
         return result
 
     async def wipe_nutrition(self) -> MirrorResult:
-        """Удаляет еду, воду, пресеты, чат и каталог. Вес и настройки остаются, бэкапы пересобираются."""
+        """Удаляет еду, воду, меню, чат и каталог. Вес и настройки остаются, бэкапы пересобираются."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         async with self.lock:
@@ -392,7 +394,7 @@ class MirrorService:
                 return MirrorResult("error", 0, clip(f"Ничего не удалено: не удалось собрать дни бэкапов: {exc}"))
             async with SessionLocal() as session:
                 entries = await session.scalar(select(func.count()).select_from(NutritionEntry))
-                for model in (NutritionEntry, WaterLog, Preset, ChatMessage, Product):
+                for model in (NutritionEntry, WaterLog, Dish, ChatMessage, Product):
                     await session.execute(delete(model))
                 await session.commit()
                 forget_calorie_totals()
@@ -420,11 +422,14 @@ class MirrorService:
                         session.add(WaterLog(day=day["date"], extra_ml=day["water_extra_ml"], updated_at=now))
                     if day["weight_kg"] is not None:
                         session.add(WeightLog(day=day["date"], weight_kg=day["weight_kg"], updated_at=now))
-                if isinstance(documents.get("presets"), list):
-                    await session.execute(delete(Preset))
-                    for item in documents["presets"]:
-                        preset = PresetCreate.model_validate(item)
-                        session.add(Preset(**preset.model_dump(), created_at=now))
+                menu = documents.get("menu")
+                if not isinstance(menu, list):
+                    menu = documents.get("presets")
+                if isinstance(menu, list):
+                    await session.execute(delete(Dish))
+                    for item in menu:
+                        dish = DishCreate.model_validate(item)
+                        session.add(Dish(**dish.model_dump(), created_at=now))
                 await apply_settings(session, documents.get("settings"), days)
                 await catalog.apply_document(session, documents.get("products"))
                 await session.flush()
@@ -453,7 +458,7 @@ async def collect(days: list[date], generated: datetime, photos: bool) -> tuple[
             payloads[day] = build_daily_backup(day, rows, settings, generated, water, weight)
         documents = {
             "settings": settings_document(settings),
-            "presets": [preset_document(preset) for preset in await all_presets(session)],
+            "menu": [dish_document(dish) for dish in await all_dishes(session)],
             "products": catalog.products_document(list(await session.scalars(select(Product)))),
         }
         if photos:
@@ -477,6 +482,8 @@ def parse_full_backup(document) -> tuple[list[dict], dict]:
         days.append(parse_mirror(day, payload))
     days.sort(key=lambda item: item["date"])
     documents = {key: document[key] for key in FULL_DOCUMENTS if key in document}
+    if "menu" not in documents and isinstance(document.get("presets"), list):
+        documents["menu"] = document["presets"]
     return days, documents
 
 

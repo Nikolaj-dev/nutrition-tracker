@@ -8,7 +8,7 @@ import { BottomNav } from "./components/BottomNav";
 import { ChatTab } from "./components/ChatTab";
 import { JournalTab } from "./components/JournalTab";
 import { LoginScreen } from "./components/LoginScreen";
-import { PresetsTab } from "./components/PresetsTab";
+import { MenuTab } from "./components/MenuTab";
 import { SettingsTab } from "./components/SettingsTab";
 import { WeightTab } from "./components/WeightTab";
 
@@ -17,12 +17,13 @@ const UNDO_MS = 5000;
 
 type Prefs = { chartRange: 7 | 30; weightMode: "cal" | "dyn" };
 
-const TABS: readonly Tab[] = ["journal", "chat", "presets", "analytics", "weight", "settings"];
+const TABS: readonly Tab[] = ["journal", "chat", "menu", "analytics", "weight", "settings"];
 
-/** tabFromUrl — вкладка из hash адреса (#journal и т.д.). Неизвестный hash открывает журнал. */
+/** tabFromUrl — вкладка из hash адреса (#journal и т.д.). Старый адрес #presets открывает меню. Неизвестный hash открывает журнал. */
 function tabFromUrl(): Tab {
-  const hash = window.location.hash.slice(1) as Tab;
-  return TABS.includes(hash) ? hash : "journal";
+  const hash = window.location.hash.slice(1);
+  if (hash === "presets") return "menu";
+  return TABS.includes(hash as Tab) ? (hash as Tab) : "journal";
 }
 
 /** loadPrefs — запоминает диапазон графиков и режим веса из localStorage. Битый JSON даёт значения по умолчанию. */
@@ -104,6 +105,17 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
     // replaceState keeps history.state, which overlays rely on for the back gesture.
     if (window.location.hash !== `#${tab}`) window.history.replaceState(window.history.state, "", `#${tab}`);
   }, [tab]);
+
+  useEffect(() => {
+    /** onHash — адрес сменился без перезагрузки: открываем вкладку, в том числе старый #presets как меню. */
+    const onHash = () => {
+      const next = tabFromUrl();
+      setMounted((current) => (current.includes(next) || next === "chat" ? current : [...current, next]));
+      setTab(next);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   /** toast — короткое сообщение поверх экрана на ~2 с. Повторный вызов сбрасывает таймер. */
   function toast(message: string) {
@@ -209,9 +221,9 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
             <JournalTab {...shared} active={tab === "journal"} addIntent={addFoodIntent} clearAddIntent={() => setAddFoodIntent(false)} />
           </div>
         )}
-        {mounted.includes("presets") && (
-          <div hidden={tab !== "presets"}>
-            <PresetsTab {...shared} active={tab === "presets"} />
+        {mounted.includes("menu") && (
+          <div hidden={tab !== "menu"}>
+            <MenuTab {...shared} active={tab === "menu"} />
           </div>
         )}
         {mounted.includes("analytics") && (

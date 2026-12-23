@@ -26,7 +26,7 @@ SETTINGS_COLUMNS = (
 
 
 def upgrade() -> None:
-    """Добавляет импорт JSON, воду, вес и пресеты и убирает старые фото."""
+    """Добавляет импорт JSON, воду, вес и меню и убирает старые фото."""
     op.drop_table("food_photos")
     op.drop_column("nutrition_entries", "photo_file_id")
     op.add_column("nutrition_entries", sa.Column("calories_dev", sa.Float(), nullable=False, server_default="0"))
@@ -63,7 +63,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Возвращает схему до импорта JSON, воды, веса и пресетов."""
+    """Возвращает схему до импорта JSON, воды, веса и меню."""
     op.drop_table("presets")
     op.drop_table("weight_logs")
     op.drop_table("water_logs")

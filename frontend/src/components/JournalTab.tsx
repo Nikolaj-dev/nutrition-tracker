@@ -3,9 +3,8 @@ import type { Shared } from "../App";
 import { api, isDevMode, messageOf, peekCache } from "../api";
 import { OVER_COLOR, dayMonth, formatTime, hpColor, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
 import { ACHIEVEMENT_COUNT, achievement, balanceColor, daysLabel, heroLevel, heroRank, unlockedCount } from "../game";
-import { entryFromFood } from "../foods";
 import { SYNCED_EVENT } from "../offline";
-import type { Dashboard, Entry, EntryDraft, JournalFood, Preset, PresetDraft } from "../types";
+import type { Dashboard, Dish, Entry, EntryDraft } from "../types";
 import { Icon } from "./Icons";
 import { NutritionForm, type Nutrition } from "./NutritionForm";
 import { ProductThumb } from "./ProductThumb";
@@ -30,7 +29,7 @@ function ringFill(ratio: number, corridorStart: number): string {
   return `conic-gradient(from -90deg, ${stops.join(", ")})`;
 }
 
-type SheetState = { kind: "preset" } | { kind: "manual" } | { kind: "edit"; entry: Entry } | null;
+type SheetState = { kind: "menu" } | { kind: "manual" } | { kind: "edit"; entry: Entry } | null;
 type Props = Shared & { active: boolean; addIntent: boolean; clearAddIntent: () => void };
 type Badge = "ok" | "alert" | null;
 
@@ -158,27 +157,15 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     await load(date);
   }
 
-  /** applyPreset — добавляет выбранный пресет в журнал этого дня. */
-  async function applyPreset(preset: Preset) {
+  /** applyDish — добавляет выбранное блюдо меню в журнал этого дня. */
+  async function applyDish(dish: Dish) {
     try {
-      await api.applyPreset(preset.id, date);
+      await api.applyDish(dish.id, date);
       setSheet(null);
-      toast(`«${preset.name}» добавлено`);
+      toast(`«${dish.name}» добавлено`);
       await load(date);
     } catch (reason) {
-      toast(messageOf(reason, "Не удалось применить пресет"));
-    }
-  }
-
-  /** addFood — добавляет продукт из истории журнала в текущий день. */
-  async function addFood(food: JournalFood) {
-    try {
-      await api.createEntry(entryFromFood(food, date));
-      setSheet(null);
-      toast(`«${food.name}» добавлено`);
-      await load(date);
-    } catch (reason) {
-      toast(messageOf(reason, "Не удалось добавить"));
+      toast(messageOf(reason, "Не удалось добавить блюдо"));
     }
   }
 
@@ -266,8 +253,8 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
       {header}
       {error && <div className="detail-box error">{error}</div>}
       <div className="quick-actions">
-        <button type="button" className="btn-primary" onClick={() => setSheet({ kind: "preset" })}>
-          <Icon name="plus" size={16} /> Пресет
+        <button type="button" className="btn-primary" onClick={() => setSheet({ kind: "menu" })}>
+          <Icon name="plus" size={16} /> Меню
         </button>
         <button type="button" className="btn-outline" onClick={() => setSheet({ kind: "manual" })}>
           <Icon name="plus" size={16} /> Вручную
@@ -418,12 +405,11 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
         ))}
       </div>
 
-      {sheet?.kind === "preset" && (
-        <PresetPicker
+      {sheet?.kind === "menu" && (
+        <MenuPicker
           onClose={() => setSheet(null)}
-          onPick={(preset) => void applyPreset(preset)}
-          onPickFood={(food) => void addFood(food)}
-          onManage={() => goTo("presets")}
+          onPick={(dish) => void applyDish(dish)}
+          onManage={() => goTo("menu")}
         />
       )}
       {sheet?.kind === "manual" && (
@@ -447,71 +433,56 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   );
 }
 
-type PickerProps = { onClose: () => void; onPick: (preset: Preset) => void; onPickFood: (food: JournalFood) => void; onManage: () => void };
+type PickerProps = { onClose: () => void; onPick: (dish: Dish) => void; onManage: () => void };
 
-/** PresetPicker — шторка «Добавить из пресетов»: поиск по своим пресетам и продуктам журнала. */
-function PresetPicker({ onClose, onPick, onPickFood, onManage }: PickerProps) {
-  const [presets, setPresets] = useState<Preset[] | null>(null);
-  const [foods, setFoods] = useState<JournalFood[]>([]);
+/** MenuPicker — шторка «Добавить из меню»: поиск по блюдам. Продукты открываются отдельно на вкладке меню. */
+function MenuPicker({ onClose, onPick, onManage }: PickerProps) {
+  const [dishes, setDishes] = useState<Dish[] | null>(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([api.presets(), api.journalFoods()]).then(
-      ([saved, journal]) => {
-        setPresets(saved.presets);
-        setFoods(journal.items);
-      },
-      (reason) => setError(messageOf(reason, "Не удалось загрузить пресеты")),
+    api.menu().then(
+      (saved) => setDishes(saved.dishes),
+      (reason) => setError(messageOf(reason, "Не удалось загрузить меню")),
     );
   }, []);
 
   const needle = query.trim().toLowerCase();
-  /** matches — имя содержит поисковую строку без учёта регистра. */
-  const matches = (name: string) => name.toLowerCase().includes(needle);
-  /** shownPresets — пресеты, чьё название подходит под поиск в шторке добавления. */
-  const shownPresets = (presets ?? []).filter((preset) => matches(preset.name));
-  /** shownFoods — продукты из журнала, чьё название подходит под тот же поиск. */
-  const shownFoods = foods.filter((food) => matches(food.name));
-  const nothing = presets !== null && presets.length === 0 && foods.length === 0;
+  /** shown — блюда, чьё название подходит под поиск в шторке добавления. */
+  const shown = (dishes ?? []).filter((dish) => dish.name.toLowerCase().includes(needle));
 
-  /** row — карточка пресета или продукта в списке выбора. */
-  const row = (key: string, food: PresetDraft, onClick: () => void, note?: string) => (
-    <button key={key} type="button" className="item-card tappable" onClick={onClick}>
-      <ProductThumb name={food.name} type={food.entry_type} />
+  /** row — карточка блюда в списке выбора. */
+  const row = (dish: Dish) => (
+    <button key={dish.id} type="button" className="item-card tappable" onClick={() => onPick(dish)}>
+      <ProductThumb name={dish.name} type={dish.entry_type} />
       <div className="item-main">
-        <div className="item-name">{food.name}</div>
+        <div className="item-name">{dish.name}</div>
         <div className="item-meta">
-          {food.amount_text ? `${food.amount_text} • ` : ""}
-          {ru(food.calories)} HP • Б {ru(food.protein, 1)} · Ж {ru(food.fat, 1)} · У {ru(food.carbs, 1)} · Кл {ru(food.fiber, 1)}
+          {dish.amount_text ? `${dish.amount_text} • ` : ""}
+          {ru(dish.calories)} HP • Б {ru(dish.protein, 1)} · Ж {ru(dish.fat, 1)} · У {ru(dish.carbs, 1)} · Кл {ru(dish.fiber, 1)}
         </div>
-        {note && <div className="item-meta subtle">{note}</div>}
       </div>
       <span className="item-chevron"><Icon name="plus" size={16} /></span>
     </button>
   );
 
   return (
-    <Sheet title="Добавить из пресетов" onClose={onClose}>
+    <Sheet title="Добавить из меню" onClose={onClose}>
       <label className="search-field">
         <Icon name="search" size={16} />
-        <input className="form-input" placeholder="Поиск по пресетам и журналу" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input className="form-input" placeholder="Поиск по меню" value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
       {error && <div className="detail-box error">{error}</div>}
-      {presets === null && !error && <div className="item-meta">Загрузка…</div>}
-      {nothing && (
+      {dishes === null && !error && <div className="item-meta">Загрузка…</div>}
+      {dishes !== null && dishes.length === 0 && (
         <div className="empty-inline">
-          <div className="item-meta">Пресетов пока нет — они появятся из журнала автоматически.</div>
-          <button type="button" className="btn-outline" onClick={onManage}>Создать пресет</button>
+          <div className="item-meta">В меню пока нет блюд. Их можно создать на вкладке «Меню» или сохранить из карточки продукта.</div>
+          <button type="button" className="btn-outline" onClick={onManage}>Открыть меню</button>
         </div>
       )}
-      {shownPresets.length > 0 && <div className="group-title">Мои пресеты</div>}
-      <div className="card-list">{shownPresets.map((preset) => row(`p${preset.id}`, preset, () => onPick(preset)))}</div>
-      {shownFoods.length > 0 && <div className="group-title">Из журнала</div>}
-      <div className="card-list">
-        {shownFoods.map((food) => row(food.key, food, () => onPickFood(food), food.uses > 1 ? `×${food.uses} · последний раз ${dayMonth(food.last_date)}` : undefined))}
-      </div>
-      {presets !== null && !nothing && shownPresets.length === 0 && shownFoods.length === 0 && <div className="item-meta">Ничего не найдено</div>}
+      <div className="card-list">{shown.map((dish) => row(dish))}</div>
+      {dishes !== null && dishes.length > 0 && shown.length === 0 && <div className="item-meta">Ничего не найдено</div>}
     </Sheet>
   );
 }

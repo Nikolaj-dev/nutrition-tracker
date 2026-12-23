@@ -1,6 +1,6 @@
 """Чтение и запись журнала в основной базе.
 
-Эти функции не считают итоги дня: они только достают записи, воду, вес и пресеты для API и бэкапа.
+Эти функции не считают итоги дня: они только достают записи, воду, вес и меню для API и бэкапа.
 """
 
 from datetime import date
@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timeutil import now_tz, today_in_zone
-from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
+from app.db.models import Dish, NutritionEntry, SyncLog, UserSettings, WaterLog, WeightLog
 from app.db.session import dev_mode
 from app.schemas.nutrition import EntryIn
 from app.services import norms
@@ -204,9 +204,9 @@ async def sync_current_weight(session: AsyncSession) -> bool:
     return changed
 
 
-async def all_presets(session: AsyncSession) -> list[Preset]:
-    """Сохранённые пресеты, новые сверху. Нужны списку пресетов и бэкапу."""
-    rows = await session.scalars(select(Preset).order_by(Preset.created_at.desc(), Preset.id.desc()))
+async def all_dishes(session: AsyncSession) -> list[Dish]:
+    """Сохранённые блюда меню, новые сверху. Нужны списку меню и бэкапу."""
+    rows = await session.scalars(select(Dish).order_by(Dish.created_at.desc(), Dish.id.desc()))
     return list(rows)
 
 

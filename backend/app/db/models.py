@@ -71,10 +71,18 @@ class WeightLog(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-class Preset(Base):
+class HiddenDefault(Base):
+    """Ключ блюда из файла плана, которое убрали из меню. Свои блюда сюда не попадают."""
+
+    __tablename__ = "hidden_defaults"
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+
+
+class Dish(Base):
     """Сохранённая порция, которую можно одним нажатием добавить в журнал."""
 
-    __tablename__ = "presets"
+    __tablename__ = "menu"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(300))

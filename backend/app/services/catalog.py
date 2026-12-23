@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timeutil import now_tz
-from app.db.models import NutritionEntry, Preset, Product
+from app.db.models import Dish, NutritionEntry, Product
 
 CATALOG_LIMIT = 200
 # image_source: "" not searched yet or nothing found, "removed" the user took the photo away and it must not come back.
@@ -93,7 +93,7 @@ async def sync(session: AsyncSession) -> int:
 
 
 async def rename_entries(session: AsyncSession, keys: set[str], new_name: str) -> set[date]:
-    """Переименовывает записи и пресеты, чьё название сводится к одному из ключей. Возвращает затронутые дни для бэкапа."""
+    """Переименовывает записи и блюда меню, чьё название сводится к одному из ключей. Возвращает затронутые дни для бэкапа."""
     stored = await session.scalars(select(NutritionEntry.item_name).distinct())
     old_names = [name for name in stored if name != new_name and name_key(name) in keys]
     if not old_names:
@@ -109,10 +109,10 @@ async def rename_entries(session: AsyncSession, keys: set[str], new_name: str) -
             .returning(NutritionEntry.consumed_date)
         )
         days = {day for (day,) in result}
-    presets = await session.scalars(select(Preset))
-    for preset in presets:
-        if preset.name != new_name and name_key(preset.name) in keys:
-            preset.name = new_name
+    dishes = await session.scalars(select(Dish))
+    for dish in dishes:
+        if dish.name != new_name and name_key(dish.name) in keys:
+            dish.name = new_name
     return days
 
 

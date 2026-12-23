@@ -1,4 +1,4 @@
-"""Основные маршруты журнала: день, аналитика, записи, вода, вес, пресеты и бэкапы."""
+"""Основные маршруты журнала: день, аналитика, записи, вода, вес, меню и бэкапы."""
 
 import json
 import re
@@ -12,18 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.timeutil import ZONE, as_zone, iso_seconds, now_tz, num, today_in_zone
-from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WeightLog
+from app.db.models import Dish, NutritionEntry, SyncLog, UserSettings, WeightLog
 from app.db.session import dev_mode, get_session
-from app.schemas.nutrition import EntryCreate, EntryIn, PresetApply, PresetCreate, SettingsPatch, WaterDelta, WeightIn
-from app.services import catalog, norms
-from app.services.backup import canonical_entry, preset_document
+from app.schemas.nutrition import DishApply, DishCreate, EntryCreate, EntryIn, SettingsPatch, WaterDelta, WeightIn
+from app.services import catalog, meal_plan, norms
+from app.services.backup import canonical_entry, dish_document
 from app.services.calculator import best_streak, build_history, in_norm, streak_until, summarize, zone_for
 from app.services.dev_seed import SEED_DAYS, reseed
-from app.services.frequent import frequent_foods
 from app.services.ids import allocate_entry_id
 from app.services.repository import (
     add_water,
-    all_presets,
+    all_dishes,
     all_weights,
     calories_by_day,
     count_entries,
@@ -79,9 +78,14 @@ def log_payload(row: SyncLog) -> dict:
     }
 
 
-def preset_payload(row: Preset) -> dict:
-    """Пресет для списка в приложении."""
-    return {"id": row.id, **preset_document(row)}
+def dish_payload(row: Dish) -> dict:
+    """Блюдо меню для списка в приложении."""
+    return {"id": row.id, "section": "user", **dish_document(row)}
+
+
+def plan_dish_payload(dish: dict) -> dict:
+    """Блюдо из файла плана в том же виде, что и сохранённое блюдо меню."""
+    return {key: dish[key] for key in ("id", "section", "name", "entry_type", "amount_text", "grams_est", "calories", "calories_dev", "protein", "fat", "carbs", "fiber", "water_ml")}
 
 
 def mirror_of(request: Request):
@@ -352,70 +356,88 @@ async def delete_weight(day: date, request: Request, session: AsyncSession = Dep
     return Response(status_code=204)
 
 
-@router.get("/presets")
-async def list_presets(session: AsyncSession = Depends(get_session)):
-    """Сохранённые пресеты для быстрого добавления в журнал."""
-    return {"presets": [preset_payload(row) for row in await all_presets(session)]}
+@router.get("/menu")
+async def list_menu(session: AsyncSession = Depends(get_session)):
+    """Блюда меню и блюда из файла плана, которые можно добавить в журнал."""
+    saved = [dish_payload(row) for row in await all_dishes(session)]
+    planned = [plan_dish_payload(dish) for dish in await meal_plan.visible_dishes(session)]
+    return {"dishes": saved + planned}
 
 
-@router.get("/presets/from-journal")
-async def journal_presets(
-    days: Annotated[int, Query(ge=1, le=365)] = 90,
-    limit: Annotated[int, Query(ge=1, le=200)] = 60,
-    session: AsyncSession = Depends(get_session),
-):
-    """Частые продукты из журнала, которых ещё нет среди пресетов."""
-    since = today_in_zone() - timedelta(days=days - 1)
-    entries = await session.scalars(
-        select(NutritionEntry).where(NutritionEntry.consumed_date >= since).order_by(NutritionEntry.recorded_at.desc())
-    )
-    return {"items": frequent_foods(entries, await all_presets(session), limit)}
-
-
-@router.post("/presets", status_code=201)
-async def create_preset(body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
-    """Сохраняет новый пресет."""
-    row = Preset(**body.model_dump(), created_at=now_tz())
+@router.post("/menu", status_code=201)
+async def create_dish(body: DishCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    """Сохраняет новое блюдо меню."""
+    row = Dish(**body.model_dump(), created_at=now_tz())
     session.add(row)
     await session.commit()
     await session.refresh(row)
     await mirror_of(request).push_dates([])
-    return preset_payload(row)
+    return dish_payload(row)
 
 
-@router.put("/presets/{preset_id}")
-async def update_preset(preset_id: int, body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
-    """Обновляет сохранённый пресет."""
-    row = await session.get(Preset, preset_id)
+@router.put("/menu/{dish_id}")
+async def update_dish(dish_id: int, body: DishCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    """Обновляет сохранённое блюдо. Правка блюда из файла плана сохраняет свою копию."""
+    if dish_id < 0:
+        planned = meal_plan.dish_by_id(dish_id)
+        if planned is None or planned["key"] in await meal_plan.hidden_keys(session):
+            raise HTTPException(status_code=404, detail="Блюдо не найдено")
+        row = Dish(**body.model_dump(), created_at=now_tz())
+        session.add(row)
+        await meal_plan.hide_dish(session, planned["key"])
+        await session.commit()
+        await session.refresh(row)
+        await mirror_of(request).push_dates([])
+        return dish_payload(row)
+    row = await session.get(Dish, dish_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Пресет не найден")
+        raise HTTPException(status_code=404, detail="Блюдо не найдено")
     for key, value in body.model_dump().items():
         setattr(row, key, value)
     await session.commit()
     await session.refresh(row)
     await mirror_of(request).push_dates([])
-    return preset_payload(row)
+    return dish_payload(row)
 
 
-@router.delete("/presets/{preset_id}", status_code=204)
-async def delete_preset(preset_id: int, request: Request, session: AsyncSession = Depends(get_session)):
-    """Удаляет пресет. Записи журнала, созданные из него, остаются."""
-    row = await session.get(Preset, preset_id)
+@router.delete("/menu/{dish_id}", status_code=204)
+async def delete_dish(dish_id: int, request: Request, session: AsyncSession = Depends(get_session)):
+    """Удаляет блюдо меню. Блюдо из файла плана скрывается, сам файл не меняется. Записи журнала остаются."""
+    if dish_id < 0:
+        planned = meal_plan.dish_by_id(dish_id)
+        if planned is None:
+            raise HTTPException(status_code=404, detail="Блюдо не найдено")
+        await meal_plan.hide_dish(session, planned["key"])
+        await session.commit()
+        await mirror_of(request).push_dates([])
+        return Response(status_code=204)
+    row = await session.get(Dish, dish_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Пресет не найден")
+        raise HTTPException(status_code=404, detail="Блюдо не найдено")
     await session.delete(row)
     await session.commit()
     await mirror_of(request).push_dates([])
     return Response(status_code=204)
 
 
-@router.post("/presets/{preset_id}/apply", status_code=201)
-async def apply_preset(preset_id: int, body: PresetApply, request: Request, session: AsyncSession = Depends(get_session)):
-    """Добавляет порцию из пресета в журнал выбранного дня."""
-    row = await session.get(Preset, preset_id)
+@router.post("/menu/{dish_id}/apply", status_code=201)
+async def apply_dish(dish_id: int, body: DishApply, request: Request, session: AsyncSession = Depends(get_session)):
+    """Добавляет порцию блюда меню в журнал выбранного дня."""
+    if dish_id < 0:
+        planned = meal_plan.dish_by_id(dish_id)
+        if planned is None or planned["key"] in await meal_plan.hidden_keys(session):
+            raise HTTPException(status_code=404, detail="Блюдо не найдено")
+        fields = plan_dish_payload(planned)
+        fields.pop("id")
+        fields.pop("section")
+        fields["item_name"] = fields.pop("name")
+        raw = await create_entry_row(session, EntryCreate(consumed_date=body.date, **fields))
+        await mirror_of(request).push_dates([body.date])
+        return raw
+    row = await session.get(Dish, dish_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Пресет не найден")
-    fields = preset_document(row)
+        raise HTTPException(status_code=404, detail="Блюдо не найдено")
+    fields = dish_document(row)
     fields["item_name"] = fields.pop("name")
     raw = await create_entry_row(session, EntryCreate(consumed_date=body.date, **fields))
     await mirror_of(request).push_dates([body.date])
@@ -479,7 +501,7 @@ WIPE_CONFIRM = "удалить данные о питании"
 
 @router.post("/sync/wipe-nutrition")
 async def wipe_nutrition(body: dict, request: Request):
-    """Стирает еду, воду, пресеты, чат и продукты везде, включая бэкапы. Отменить нельзя."""
+    """Стирает еду, воду, меню, чат и продукты везде, включая бэкапы. Отменить нельзя."""
     if body.get("confirm") != WIPE_CONFIRM:
         raise HTTPException(status_code=400, detail=f"Нужно подтверждение: confirm = «{WIPE_CONFIRM}»")
     result = await mirror_of(request).wipe_nutrition()

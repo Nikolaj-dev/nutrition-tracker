@@ -78,16 +78,16 @@ def test_inconsistent_calories_are_reconciled_with_macros():
     assert entry.calories_dev > 0.1 * entry.calories
 
 
-def test_saved_preset_overrides_gemini_estimate():
-    """Сохранённый пресет важнее оценки модели."""
+def test_saved_dish_overrides_gemini_estimate():
+    """Сохранённое блюдо меню важнее оценки модели."""
     from app.services.gemini import Reference
 
-    preset = Reference("Кофе с молоком", 300, 90, 5, 4, 4, 6, 0)
+    dish = Reference("Кофе с молоком", 300, 90, 5, 4, 4, 6, 0)
     body = reply({"reply": "", "entries": [item("кофе  с молоком!", 150, 10, 1, 1, 1)]})
-    analysis = parse_response(body, date(2026, 12, 20), NOON, [preset])
+    analysis = parse_response(body, date(2026, 12, 20), NOON, [dish])
 
     entry = analysis.entries[0]
-    assert analysis.sources == ["preset"]
+    assert analysis.sources == ["menu"]
     assert entry.item_name == "Кофе с молоком"
     assert entry.calories == 45 and entry.protein == 2
 
@@ -103,6 +103,25 @@ def test_parse_response_rejects_non_json():
     """Ответ не в JSON считается ошибкой."""
     with pytest.raises(GeminiError):
         parse_response({"candidates": [{"content": {"parts": [{"text": "не json"}]}}]}, date(2026, 12, 20), NOON)
+
+
+def test_menu_wording_reaches_gemini_and_the_bot():
+    """Модель и справка бота говорят про меню, а старая пометка источника всё ещё читается."""
+    from types import SimpleNamespace
+
+    from app.services.gemini import INSTRUCTION, SOURCE_NOTE, menu_note
+    from app.services.telegram import HELP
+
+    assert "пресет" not in INSTRUCTION.lower()
+    assert "меню" in INSTRUCTION
+    assert menu_note([]) == "В меню пользователя нет блюд."
+    note = menu_note([SimpleNamespace(name="Картошка фри", amount_text="150 г", calories=400, protein=5, fat=20, carbs=50, fiber=4)])
+    assert note.startswith("Меню пользователя")
+    assert "Картошка фри" in note
+    assert SOURCE_NOTE["menu"] == " (из меню)"
+    assert SOURCE_NOTE["preset"] == " (из меню)"
+    assert "пресет" not in HELP.lower()
+    assert "меню" in HELP
 
 
 def test_build_request_maps_history_and_attaches_photo():
@@ -128,6 +147,19 @@ def test_chat_payload_validation():
     assert ChatIn.model_validate({"text": "кофе", "date": "2026-12-19"}).date == date(2026, 12, 19)
     with pytest.raises(ValidationError):
         ChatIn.model_validate({"text": "x", "image": {"mime_type": "image/gif", "data": "QUJD"}})
+
+
+def test_full_backup_reads_legacy_presets_key():
+    """Старая полная копия с ключом presets восстанавливает меню."""
+    from app.services.mirror import parse_full_backup
+
+    days, documents = parse_full_backup({
+        "format": "anemobook-full-backup",
+        "days": [],
+        "presets": [{"name": "Картошка фри", "entry_type": "food", "amount_text": "150 г", "grams_est": 150, "calories": 400, "calories_dev": 20, "protein": 5, "fat": 20, "carbs": 50, "fiber": 4}],
+    })
+    assert days == []
+    assert documents["menu"][0]["name"] == "Картошка фри"
 
 
 def test_drive_layout_uses_week_start_month():

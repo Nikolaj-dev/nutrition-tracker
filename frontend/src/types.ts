@@ -1,5 +1,5 @@
 export type EntryType = "food" | "drink";
-export type Tab = "journal" | "chat" | "presets" | "analytics" | "weight" | "settings";
+export type Tab = "journal" | "chat" | "menu" | "analytics" | "weight" | "settings";
 export type SettingsSection = "goals" | "import" | "inbox" | "backup" | "server" | "services" | "network" | "telegram" | "account" | "dev";
 export type ServerHealth = { status: string; started_at: string; uptime_s: number; server_time: string };
 
@@ -109,7 +109,7 @@ export type Month = { month: string; days: MonthDay[] };
 
 export type Weight = { date: string; weight_kg: number };
 
-export type Preset = {
+export type Dish = {
   id: number;
   name: string;
   entry_type: EntryType;
@@ -122,11 +122,12 @@ export type Preset = {
   carbs: number;
   fiber: number;
   water_ml?: number | null;
+  section?: string;
 };
 
-export type PresetDraft = Omit<Preset, "id">;
+export type DishDraft = Omit<Dish, "id">;
 
-export type JournalFood = PresetDraft & { key: string; uses: number; last_date: string };
+export type JournalFood = DishDraft & { key: string; uses: number; last_date: string; calories_known?: boolean };
 
 export type Product = {
   id: number;
@@ -177,7 +178,7 @@ export type InboxStatus = { checked_at: string | null; error: string; imported_t
 export type DriveStatus = { enabled: boolean; last_success_at: string | null; last_error: string; pending_days: number; inbox: InboxStatus };
 
 export type ChatItem = Pick<Entry, "id" | "entry_type" | "item_name" | "amount_text" | "calories" | "calories_dev"> & {
-  source?: "preset" | "estimate" | "adjusted";
+  source?: "menu" | "preset" | "estimate" | "adjusted";
 };
 
 export type ChatMessage = {

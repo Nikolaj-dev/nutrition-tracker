@@ -1,8 +1,8 @@
 import { nowTimeInZone, todayKey, zonedIso } from "./format";
-import type { EntryDraft, JournalFood, PresetDraft } from "./types";
+import type { DishDraft, EntryDraft, JournalFood } from "./types";
 
-/** toPreset — поля пресета из продукта журнала или черновика формы. Копирует КБЖУ и воду, без id и счётчика использований. */
-export function toPreset(food: PresetDraft | JournalFood): PresetDraft {
+/** toDish — поля блюда меню из продукта журнала или черновика формы. Копирует КБЖУ и воду, без id и счётчика использований. */
+export function toDish(food: DishDraft | JournalFood): DishDraft {
   return {
     name: food.name,
     entry_type: food.entry_type,
@@ -18,9 +18,9 @@ export function toPreset(food: PresetDraft | JournalFood): PresetDraft {
   };
 }
 
-/** entryFromFood — черновик записи журнала из пресета на выбранный день. Для сегодня ставит текущее время, иначе 12:00. */
-export function entryFromFood(food: PresetDraft, day: string): EntryDraft {
-  const { name, ...nutrition } = toPreset(food);
+/** entryFromFood — черновик записи журнала из блюда или продукта на выбранный день. Для сегодня ставит текущее время, иначе 12:00. */
+export function entryFromFood(food: DishDraft, day: string): EntryDraft {
+  const { name, ...nutrition } = toDish(food);
   const time = day === todayKey() ? nowTimeInZone() : "12:00";
   return { ...nutrition, item_name: name, recorded_at: zonedIso(day, time), consumed_date: day };
 }

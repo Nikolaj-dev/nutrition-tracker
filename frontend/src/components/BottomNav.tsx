@@ -3,7 +3,7 @@ import { Icon, type IconName } from "./Icons";
 
 const ITEMS: { tab: Tab; icon: IconName; label: string }[] = [
   { tab: "journal", icon: "journal", label: "Журнал" },
-  { tab: "presets", icon: "presets", label: "Пресеты" },
+  { tab: "menu", icon: "menu", label: "Меню" },
   { tab: "analytics", icon: "analytics", label: "Аналитика" },
   { tab: "weight", icon: "weight", label: "Вес" },
   { tab: "settings", icon: "settings", label: "Настройки" },
