@@ -50,7 +50,7 @@ def settings_document(settings) -> dict:
 
 
 def preset_document(preset) -> dict:
-    """Пресет в JSON для списка, бэкапа и добавления в журнал."""
+    """Блюдо меню в JSON для списка, бэкапа и добавления в журнал."""
     return {
         "name": preset.name,
         "entry_type": preset.entry_type,

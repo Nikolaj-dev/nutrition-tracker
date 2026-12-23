@@ -396,7 +396,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .merge-name { flex: 1; min-width: 0; font-size: 13px; }
 .msg-item-line .thumb { border-radius: 7px; }
 
-/* Weight & Presets */
+/* Weight & Menu */
 .form-row { display: flex; gap: 6px; margin-bottom: 10px; }
 .form-input {
   flex: 1; min-width: 0; background: var(--bg-surface); border: 1px solid var(--border-bronze);
@@ -512,6 +512,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .group-title span { text-transform: none; letter-spacing: 0; font-weight: 400; opacity: 0.8; }
 .item-meta.subtle { font-size: 10px; opacity: 0.75; }
 .quick-actions { display: flex; gap: 7px; margin-bottom: 12px; }
+.products-lead { margin: 4px 0 10px; }
 .quick-actions .icon-btn.bordered { width: 44px; height: 44px; }
 .quick-actions .btn-primary, .quick-actions .btn-outline { flex: 1; }
 .item-card.tappable { width: 100%; text-align: left; color: inherit; cursor: pointer; font: inherit; }

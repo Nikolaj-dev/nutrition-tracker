@@ -73,8 +73,8 @@ INSTRUCTION = """Ты — ассистент дневника питания Ane
 - time — "HH:MM", только если пользователь явно назвал время; иначе "".
 - Если в сообщении нет еды (вопрос, приветствие, просьба совета) — entries пустой, а в reply ответь по делу, кратко.
 - Если спрашивают, что ещё поесть или выпить сегодня («что поесть», «что съесть на ужин», «чем добрать белок») — entries пустой, ничего не записывай.
-  Смотри «Осталось на сегодня». Сначала предложи 1–3 пресета пользователя, которые влезают в остаток калорий и закрывают то, чего не хватает (чаще всего белок и клетчатку), — названия пиши как в списке пресетов, с порцией и HP.
-  Если подходящих пресетов нет или их нет вообще — так и скажи и предложи 1–3 своих простых варианта с примерным весом и HP.
+  Смотри «Осталось на сегодня». Сначала предложи 1–3 блюда из меню пользователя, которые влезают в остаток калорий и закрывают то, чего не хватает (чаще всего белок и клетчатку), — названия пиши как в меню, с порцией и HP.
+  Если подходящих блюд в меню нет или меню пустое — так и скажи и предложи 1–3 своих простых варианта с примерным весом и HP.
   Если лимит уже набран — честно скажи и предложи разве что овощи, воду или чай без сахара. Напомни, сколько воды осталось выпить, если её не добрано.
   В этом случае reply — 2–5 коротких строк, без markdown.
 - reply — одна короткая фраза по-русски о том, что записано. Цифры калорий для записанного НЕ пиши — их покажет приложение. Без markdown."""
@@ -94,7 +94,7 @@ class ChatImage:
 
 @dataclass
 class Reference:
-    """Сохранённый пресет: его состав на грамм важнее догадки модели."""
+    """Сохранённое блюдо меню: его состав на грамм важнее догадки модели."""
 
     name: str
     grams: float
@@ -124,7 +124,7 @@ def catalog_note(names: list[str]) -> str:
 
 
 def reference_note(references: list[Reference]) -> str:
-    """Строка промпта с составом пресетов. По ней модель узнаёт сохранённые порции."""
+    """Строка промпта с составом блюд меню. По ней модель узнаёт сохранённые порции."""
     if not references:
         return ""
     lines = [
@@ -145,7 +145,7 @@ def number(item: dict, key: str, limit: float) -> float:
 
 
 def portion(item: dict, grams: float, reference: Reference | None) -> tuple[dict, str]:
-    """Переводит состав на 100 г в порцию. Считает приложение, а не модель. Пресет перекрывает оценку Gemini."""
+    """Переводит состав на 100 г в порцию. Считает приложение, а не модель. Блюдо меню перекрывает оценку Gemini."""
     if reference is not None:
         scale = grams / reference.grams
         values = {key: getattr(reference, key) * scale for key in ("calories", "calories_dev", "protein", "fat", "carbs", "fiber")}
@@ -222,13 +222,13 @@ def context_note(day: date, now: datetime, targets: dict, eaten: dict) -> str:
 
 
 def presets_note(presets) -> str:
-    """Пресеты как готовые порции, чтобы модель могла предложить, что ещё съесть."""
+    """Блюда меню как готовые порции, чтобы модель могла предложить, что ещё съесть."""
     lines = [
         f"{row.name}" + (f" ({row.amount_text})" if row.amount_text else "")
         + f": {round(row.calories)} HP, Б {round(row.protein)}, Ж {round(row.fat)}, У {round(row.carbs)}, клетчатка {round(row.fiber)}"
         for row in presets[:REFERENCE_LIMIT]
     ]
-    return ("Пресеты пользователя (готовые порции):\n" + "\n".join(lines)) if lines else "Пресетов у пользователя нет."
+    return ("Меню пользователя (готовые порции):\n" + "\n".join(lines)) if lines else "В меню пользователя нет блюд."
 
 
 def build_request(text: str, image: ChatImage | None, history: list[tuple[str, str]], note: str) -> dict:
@@ -310,7 +310,7 @@ async def analyze(
         "Вложение": ("голосовое" if image.mime_type.startswith("audio/") else "фото") if image else "нет",
         "Реплик в истории": len(history[-HISTORY_LIMIT:]),
         "Продуктов в каталоге": len(catalog_names or []),
-        "Пресетов в справочнике": len(references or []),
+        "Блюд в справочнике": len(references or []),
     }
     response, elapsed, model = await call("smart", request, asked)
     asked["Модель"] = model
@@ -348,7 +348,7 @@ async def analyze(
     return analysis
 
 
-SOURCE_NOTE = {"preset": " (из пресета)", "adjusted": " (сверено с БЖУ)"}
+SOURCE_NOTE = {"preset": " (из меню)", "adjusted": " (сверено с БЖУ)"}
 PROXY_STATUS = {
     200: "OK",
     400: "запрос отклонён",

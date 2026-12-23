@@ -339,7 +339,7 @@ class MirrorService:
         return await self._apply_restore(days, documents)
 
     async def export_full(self) -> dict:
-        """Вся база одним документом: зеркало каждого дня, настройки, пресеты, продукты и фото."""
+        """Вся база одним документом: зеркало каждого дня, настройки, меню, продукты и фото."""
         generated = now_tz()
         async with self.lock:
             async with SessionLocal() as session:
@@ -373,7 +373,7 @@ class MirrorService:
         return result
 
     async def wipe_nutrition(self) -> MirrorResult:
-        """Удаляет еду, воду, пресеты, чат и каталог. Вес и настройки остаются, бэкапы пересобираются."""
+        """Удаляет еду, воду, меню, чат и каталог. Вес и настройки остаются, бэкапы пересобираются."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         async with self.lock:

@@ -17,7 +17,7 @@ export type Nutrition = {
 
 type Draft = Omit<Nutrition, NumberField | "water_ml"> & Record<NumberField | "water_ml", string>;
 
-/** toDraft — черновик формы из частичных данных записи или пресета. Числа кладёт строками, чтобы поля можно было очистить. */
+/** toDraft — черновик формы из частичных данных записи или блюда. Числа кладёт строками, чтобы поля можно было очистить. */
 export function toDraft(source: Partial<Nutrition>): Draft {
   const draft: Draft = {
     name: source.name ?? "",
@@ -49,7 +49,7 @@ type Props = {
   deleteLabel?: string;
 };
 
-/** NutritionForm — общая форма записи журнала и пресета: название, порция, КБЖУ и вода. Числа разбирает parseNumber при отправке. */
+/** NutritionForm — общая форма записи журнала и блюда меню: название, порция, КБЖУ и вода. Числа разбирает parseNumber при отправке. */
 export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDelete, deleteLabel = "Удалить" }: Props) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
   const [waterTouched, setWaterTouched] = useState(false);

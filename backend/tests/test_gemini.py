@@ -79,7 +79,7 @@ def test_inconsistent_calories_are_reconciled_with_macros():
 
 
 def test_saved_preset_overrides_gemini_estimate():
-    """Сохранённый пресет важнее оценки модели."""
+    """Сохранённое блюдо меню важнее оценки модели."""
     from app.services.gemini import Reference
 
     preset = Reference("Кофе с молоком", 300, 90, 5, 4, 4, 6, 0)
@@ -103,6 +103,24 @@ def test_parse_response_rejects_non_json():
     """Ответ не в JSON считается ошибкой."""
     with pytest.raises(GeminiError):
         parse_response({"candidates": [{"content": {"parts": [{"text": "не json"}]}}]}, date(2026, 12, 20), NOON)
+
+
+def test_menu_wording_reaches_gemini_and_the_bot():
+    """Модель и справка бота говорят про меню, а ключ источника в ответе остаётся preset."""
+    from types import SimpleNamespace
+
+    from app.services.gemini import INSTRUCTION, SOURCE_NOTE, presets_note
+    from app.services.telegram import HELP
+
+    assert "пресет" not in INSTRUCTION.lower()
+    assert "меню" in INSTRUCTION
+    assert presets_note([]) == "В меню пользователя нет блюд."
+    note = presets_note([SimpleNamespace(name="Картошка фри", amount_text="150 г", calories=400, protein=5, fat=20, carbs=50, fiber=4)])
+    assert note.startswith("Меню пользователя")
+    assert "Картошка фри" in note
+    assert SOURCE_NOTE["preset"] == " (из меню)"
+    assert "пресет" not in HELP.lower()
+    assert "меню" in HELP
 
 
 def test_build_request_maps_history_and_attaches_photo():

@@ -93,7 +93,7 @@ async def sync(session: AsyncSession) -> int:
 
 
 async def rename_entries(session: AsyncSession, keys: set[str], new_name: str) -> set[date]:
-    """Переименовывает записи и пресеты, чьё название сводится к одному из ключей. Возвращает затронутые дни для бэкапа."""
+    """Переименовывает записи и блюда меню, чьё название сводится к одному из ключей. Возвращает затронутые дни для бэкапа."""
     stored = await session.scalars(select(NutritionEntry.item_name).distinct())
     old_names = [name for name in stored if name != new_name and name_key(name) in keys]
     if not old_names:

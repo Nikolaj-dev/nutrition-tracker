@@ -1,4 +1,4 @@
-"""Схемы запросов: запись журнала, пресет, вода, вес и смена веса в настройках."""
+"""Схемы запросов: запись журнала, блюдо меню, вода, вес и смена веса в настройках."""
 
 from datetime import date, datetime
 from typing import Literal
@@ -132,7 +132,7 @@ class WeightIn(BaseModel):
 
 
 class PresetCreate(BaseModel):
-    """Пресет при создании и правке."""
+    """Блюдо меню при создании и правке."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -151,19 +151,19 @@ class PresetCreate(BaseModel):
     @field_validator("name", "amount_text")
     @classmethod
     def strip_text(cls, value: str) -> str:
-        """Убирает лишние пробелы в названии пресета и порции."""
+        """Убирает лишние пробелы в названии блюда и порции."""
         return " ".join(value.split())
 
     @model_validator(mode="after")
     def name_required(self) -> "PresetCreate":
-        """Пресет без названия нельзя показать в списке."""
+        """Блюдо без названия нельзя показать в списке."""
         if not self.name:
             raise ValueError("Название не может быть пустым")
         return self
 
 
 class PresetApply(BaseModel):
-    """В какой день положить порцию из пресета."""
+    """В какой день положить порцию блюда меню."""
 
     model_config = ConfigDict(extra="forbid")
 

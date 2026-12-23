@@ -1,6 +1,6 @@
 """Чтение и запись журнала в основной базе.
 
-Эти функции не считают итоги дня: они только достают записи, воду, вес и пресеты для API и бэкапа.
+Эти функции не считают итоги дня: они только достают записи, воду, вес и меню для API и бэкапа.
 """
 
 from datetime import date
@@ -205,7 +205,7 @@ async def sync_current_weight(session: AsyncSession) -> bool:
 
 
 async def all_presets(session: AsyncSession) -> list[Preset]:
-    """Сохранённые пресеты, новые сверху. Нужны списку пресетов и бэкапу."""
+    """Сохранённые блюда меню, новые сверху. Нужны списку меню и бэкапу."""
     rows = await session.scalars(select(Preset).order_by(Preset.created_at.desc(), Preset.id.desc()))
     return list(rows)
 

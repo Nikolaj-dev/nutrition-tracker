@@ -24,7 +24,7 @@ function speechClass(): RecognizerClass | null {
 }
 
 const SOURCE_LABEL: Record<NonNullable<ChatItem["source"]>, string> = {
-  preset: "из пресета",
+  preset: "из меню",
   adjusted: "сверено с БЖУ",
   estimate: "",
 };

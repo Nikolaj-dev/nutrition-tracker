@@ -26,7 +26,7 @@ EXT_MIME = {ext: mime for mime, ext in PHOTO_EXT.items()}
 README = (
     "Закрытая копия данных AnemoBook.\n\n"
     "days/ — зеркало каждого дня (записи, вода, вес).\n"
-    "_settings.json, _presets.json, _products.json — цели, пресеты и каталог.\n"
+    "_settings.json, _presets.json, _products.json — цели, меню и каталог.\n"
     "photos/ — свои фото продуктов.\n\n"
     "Репозиторий должен оставаться закрытым: здесь личные записи о питании.\n"
 )

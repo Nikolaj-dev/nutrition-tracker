@@ -24,7 +24,7 @@ function words(name: string): Set<string> {
   return new Set(name.toLowerCase().replace(/ё/g, "е").split(/[^\p{L}\p{N}%]+/u).filter((word) => word.length > 2));
 }
 
-/** ProductSheet — карточка продукта из журнала: фото, переименование, слияние дублей и закрепление как пресет. */
+/** ProductSheet — карточка продукта из журнала: фото, переименование, слияние дублей и сохранение в меню. */
 export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [name, setName] = useState(food.name);
@@ -218,8 +218,8 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
         </>
       )}
 
-      <div className="group-title">Закрепить как пресет</div>
-      <NutritionForm initial={food} withTime={false} submitLabel="Сохранить в мои пресеты" onSubmit={onPin} />
+      <div className="group-title">Добавить в меню</div>
+      <NutritionForm initial={food} withTime={false} submitLabel="Сохранить в меню" onSubmit={onPin} />
     </Sheet>
   );
 }

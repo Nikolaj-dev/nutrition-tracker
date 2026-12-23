@@ -286,7 +286,7 @@ export const api = {
     mutate<void>({ method: "DELETE", path: `/api/weights/${date}`, label: `удаление веса за ${date}` }, () =>
       patchWeights(isDevMode(), (weights) => weights.filter((item) => item.date !== date)),
     ),
-  /** presets — сохранённые быстрые пресеты. */
+  /** presets — блюда меню. Путь и ключ ответа остаются presets, чтобы старые копии читались. */
   presets: () => cached<{ presets: Preset[] }>("/api/presets"),
   /** chatHistory — переписка с Gemini и флаг, настроен ли ключ. */
   chatHistory: () => request<{ configured: boolean; messages: ChatMessage[] }>("/api/chat"),
@@ -294,15 +294,15 @@ export const api = {
   chatSend: (body: ChatSend) => request<{ messages: ChatMessage[]; added: number }>("/api/chat", json("POST", body)),
   /** chatClear — очищает историю чата, записи журнала не трогает. */
   chatClear: () => request<void>("/api/chat", { method: "DELETE" }),
-  /** journalFoods — продукты из журнала для вкладки пресетов. */
+  /** journalFoods — продукты из журнала для экрана продуктов. */
   journalFoods: () => cached<{ items: JournalFood[] }>("/api/presets/from-journal"),
-  /** createPreset — сохраняет новый пресет. */
+  /** createPreset — сохраняет новое блюдо меню. */
   createPreset: (body: PresetDraft) => request<Preset>("/api/presets", json("POST", body)),
-  /** updatePreset — обновляет существующий пресет. */
+  /** updatePreset — обновляет существующее блюдо меню. */
   updatePreset: (id: number, body: PresetDraft) => request<Preset>(`/api/presets/${id}`, json("PUT", body)),
-  /** deletePreset — удаляет пресет. */
+  /** deletePreset — удаляет блюдо меню. */
   deletePreset: (id: number) => request<void>(`/api/presets/${id}`, { method: "DELETE" }),
-  /** applyPreset — добавляет пресет в журнал за дату; в офлайне собирает запись из кэша пресетов. */
+  /** applyPreset — добавляет блюдо меню в журнал за дату; в офлайне собирает запись из кэша меню. */
   applyPreset: async (id: number, date: string): Promise<Entry> => {
     try {
       if (outbox().length === 0) return await request<Entry>(`/api/presets/${id}/apply`, { ...json("POST", { date }), timeoutMs: GET_TIMEOUT_MS });

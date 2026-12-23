@@ -1,5 +1,5 @@
 export type EntryType = "food" | "drink";
-export type Tab = "journal" | "chat" | "presets" | "analytics" | "weight" | "settings";
+export type Tab = "journal" | "chat" | "menu" | "analytics" | "weight" | "settings";
 export type SettingsSection = "goals" | "import" | "inbox" | "backup" | "server" | "services" | "network" | "telegram" | "account" | "dev";
 export type ServerHealth = { status: string; started_at: string; uptime_s: number; server_time: string };
 

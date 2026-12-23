@@ -28,7 +28,7 @@ class DailyMirror(BackupBase):
 
 
 class BackupDocument(BackupBase):
-    """Общий документ бэкапа: цели, пресеты, каталог или свои фото."""
+    """Общий документ бэкапа: цели, меню, каталог или свои фото."""
 
     __tablename__ = "backup_documents"
 

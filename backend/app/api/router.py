@@ -1,4 +1,4 @@
-"""Основные маршруты журнала: день, аналитика, записи, вода, вес, пресеты и бэкапы."""
+"""Основные маршруты журнала: день, аналитика, записи, вода, вес, меню и бэкапы."""
 
 import json
 import re
@@ -80,7 +80,7 @@ def log_payload(row: SyncLog) -> dict:
 
 
 def preset_payload(row: Preset) -> dict:
-    """Пресет для списка в приложении."""
+    """Блюдо меню для списка в приложении."""
     return {"id": row.id, **preset_document(row)}
 
 
@@ -354,7 +354,7 @@ async def delete_weight(day: date, request: Request, session: AsyncSession = Dep
 
 @router.get("/presets")
 async def list_presets(session: AsyncSession = Depends(get_session)):
-    """Сохранённые пресеты для быстрого добавления в журнал."""
+    """Блюда меню для быстрого добавления в журнал. Ответ по-прежнему лежит в ключе presets."""
     return {"presets": [preset_payload(row) for row in await all_presets(session)]}
 
 
@@ -364,7 +364,7 @@ async def journal_presets(
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     session: AsyncSession = Depends(get_session),
 ):
-    """Частые продукты из журнала, которых ещё нет среди пресетов."""
+    """Частые продукты из журнала, которых ещё нет среди блюд меню."""
     since = today_in_zone() - timedelta(days=days - 1)
     entries = await session.scalars(
         select(NutritionEntry).where(NutritionEntry.consumed_date >= since).order_by(NutritionEntry.recorded_at.desc())
@@ -374,7 +374,7 @@ async def journal_presets(
 
 @router.post("/presets", status_code=201)
 async def create_preset(body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
-    """Сохраняет новый пресет."""
+    """Сохраняет новое блюдо меню."""
     row = Preset(**body.model_dump(), created_at=now_tz())
     session.add(row)
     await session.commit()
@@ -385,10 +385,10 @@ async def create_preset(body: PresetCreate, request: Request, session: AsyncSess
 
 @router.put("/presets/{preset_id}")
 async def update_preset(preset_id: int, body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
-    """Обновляет сохранённый пресет."""
+    """Обновляет сохранённое блюдо меню."""
     row = await session.get(Preset, preset_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Пресет не найден")
+        raise HTTPException(status_code=404, detail="Блюдо не найдено")
     for key, value in body.model_dump().items():
         setattr(row, key, value)
     await session.commit()
@@ -399,10 +399,10 @@ async def update_preset(preset_id: int, body: PresetCreate, request: Request, se
 
 @router.delete("/presets/{preset_id}", status_code=204)
 async def delete_preset(preset_id: int, request: Request, session: AsyncSession = Depends(get_session)):
-    """Удаляет пресет. Записи журнала, созданные из него, остаются."""
+    """Удаляет блюдо меню. Записи журнала, созданные из него, остаются."""
     row = await session.get(Preset, preset_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Пресет не найден")
+        raise HTTPException(status_code=404, detail="Блюдо не найдено")
     await session.delete(row)
     await session.commit()
     await mirror_of(request).push_dates([])
@@ -411,10 +411,10 @@ async def delete_preset(preset_id: int, request: Request, session: AsyncSession 
 
 @router.post("/presets/{preset_id}/apply", status_code=201)
 async def apply_preset(preset_id: int, body: PresetApply, request: Request, session: AsyncSession = Depends(get_session)):
-    """Добавляет порцию из пресета в журнал выбранного дня."""
+    """Добавляет порцию блюда меню в журнал выбранного дня."""
     row = await session.get(Preset, preset_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Пресет не найден")
+        raise HTTPException(status_code=404, detail="Блюдо не найдено")
     fields = preset_document(row)
     fields["item_name"] = fields.pop("name")
     raw = await create_entry_row(session, EntryCreate(consumed_date=body.date, **fields))
@@ -479,7 +479,7 @@ WIPE_CONFIRM = "удалить данные о питании"
 
 @router.post("/sync/wipe-nutrition")
 async def wipe_nutrition(body: dict, request: Request):
-    """Стирает еду, воду, пресеты, чат и продукты везде, включая бэкапы. Отменить нельзя."""
+    """Стирает еду, воду, меню, чат и продукты везде, включая бэкапы. Отменить нельзя."""
     if body.get("confirm") != WIPE_CONFIRM:
         raise HTTPException(status_code=400, detail=f"Нужно подтверждение: confirm = «{WIPE_CONFIRM}»")
     result = await mirror_of(request).wipe_nutrition()
