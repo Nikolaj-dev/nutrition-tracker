@@ -30,6 +30,7 @@ from app.services.repository import (
     entries_between,
     entries_for_date,
     ensure_settings,
+    forget_calorie_totals,
     latest_log,
     recent_logs,
     sync_current_weight,
@@ -301,6 +302,7 @@ async def delete_entry(entry_id: str, request: Request, session: AsyncSession = 
     consumed = row.consumed_date
     await session.delete(row)
     await session.commit()
+    forget_calorie_totals()
     await mirror_of(request).push_dates([consumed])
     return Response(status_code=204)
 

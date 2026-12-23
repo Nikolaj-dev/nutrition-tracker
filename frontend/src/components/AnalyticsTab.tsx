@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Shared } from "../App";
-import { api, messageOf } from "../api";
+import { api, messageOf, peekCache } from "../api";
 import { dayMonth, dayRange, firstWeekday, monthDays, monthTitle, ru, shiftMonth, todayKey } from "../format";
 import { balanceColor, calorieZone } from "../game";
 import type { Dashboard, History, Month } from "../types";
@@ -9,10 +9,10 @@ import { BarChart } from "./BarChart";
 
 const DOWS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-type Props = Shared & { range: 7 | 30; setRange: (range: 7 | 30) => void };
+type Props = Shared & { active: boolean; range: 7 | 30; setRange: (range: 7 | 30) => void };
 
 /** AnalyticsTab — вкладка аналитики: сводка за 7/30 дней, графики HP и воды, календарь месяца и ачивки. */
-export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setRange, startAddFood, openSettings }: Props) {
+export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setRange, startAddFood, openSettings, active }: Props) {
   const [history, setHistory] = useState<History | null>(null);
   const [month, setMonth] = useState<Month | null>(null);
   const [day, setDay] = useState<Dashboard | null>(null);
@@ -20,20 +20,32 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!active) return;
+    const saved = peekCache<History>(`/api/analytics/history?days=${range}`);
+    if (saved) setHistory(saved);
     api.history(range).then(setHistory, (reason) => setError(messageOf(reason, "Не удалось загрузить аналитику")));
-  }, [range]);
+  }, [range, active]);
 
   useEffect(() => {
+    if (!active) return;
+    const saved = peekCache<Month>(`/api/analytics/month?month=${calMonth}`);
+    if (saved) setMonth(saved);
     api.month(calMonth).then(setMonth, (reason) => setError(messageOf(reason, "Не удалось загрузить календарь")));
-  }, [calMonth]);
+  }, [calMonth, active]);
 
   useEffect(() => {
+    if (!active) return;
+    const saved = peekCache<Dashboard>(`/api/dashboard/today?date=${date}`);
+    if (saved) setDay(saved);
     api.dashboard(date).then(setDay, (reason) => setError(messageOf(reason, "Не удалось загрузить день")));
-  }, [date]);
+  }, [date, active]);
 
   useEffect(() => {
+    if (!active) return;
+    const saved = peekCache<Dashboard>(`/api/dashboard/today?date=${todayKey()}`);
+    if (saved) setToday(saved);
     api.dashboard(todayKey()).then(setToday, () => undefined);
-  }, []);
+  }, [active]);
 
   const calorieLimit = history?.target ?? day?.targets.daily_calorie_target ?? 0;
   const corridorMin = history?.calorie_corridor_min ?? day?.targets.calorie_corridor_min ?? 0;

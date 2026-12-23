@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Shared } from "../App";
-import { api, messageOf } from "../api";
+import { api, messageOf, peekCache } from "../api";
 import { entryFromFood, toPreset } from "../foods";
 import { dayMonth, ru } from "../format";
 import type { JournalFood, Preset, PresetDraft } from "../types";
@@ -13,7 +13,7 @@ import { Sheet } from "./Sheet";
 type SheetState = { kind: "new" } | { kind: "edit"; preset: Preset } | { kind: "pin"; food: JournalFood } | null;
 
 /** PresetsTab — вкладка быстрых пресетов и продуктов из журнала. Можно добавить в сегодняшний день, создать, править и удалить. */
-export function PresetsTab({ date, toast, deferDelete }: Shared) {
+export function PresetsTab({ date, toast, deferDelete, active }: Shared & { active: boolean }) {
   const [presets, setPresets] = useState<Preset[] | null>(null);
   const [foods, setFoods] = useState<JournalFood[] | null>(null);
   const [hiddenId, setHiddenId] = useState<number | null>(null);
@@ -32,8 +32,13 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
   }
 
   useEffect(() => {
+    if (!active) return;
+    const savedPresets = peekCache<{ presets: Preset[] }>("/api/presets");
+    const savedFoods = peekCache<{ items: JournalFood[] }>("/api/presets/from-journal");
+    if (savedPresets) setPresets(savedPresets.presets);
+    if (savedFoods) setFoods(savedFoods.items);
     void load();
-  }, []);
+  }, [active]);
 
   /** create — сохраняет новый пресет (в том числе закреплённый из карточки продукта) и обновляет список. */
   async function create(value: Nutrition) {

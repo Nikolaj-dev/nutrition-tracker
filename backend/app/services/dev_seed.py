@@ -14,7 +14,7 @@ from app.db.session import DEV_SCHEMA, SessionLocal, dev_engine
 from app.schemas.nutrition import EntryIn
 from app.services import norms
 from app.services.ids import allocate_entry_id
-from app.services.repository import default_settings, upsert_entry
+from app.services.repository import default_settings, forget_calorie_totals, upsert_entry
 
 SEED_DAYS = 30
 
@@ -188,6 +188,7 @@ async def reseed() -> int:
                 )
             )
         await session.commit()
+    forget_calorie_totals()
     return len(seed["entries"])
 
 

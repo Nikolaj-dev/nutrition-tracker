@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import type { Shared } from "../App";
-import { api, messageOf } from "../api";
+import { api, messageOf, peekCache } from "../api";
 import { dayMonth, firstWeekday, monthDays, monthTitle, ru, shiftMonth, todayKey } from "../format";
 import type { Weight } from "../types";
 import { WeightChart } from "./WeightChart";
 
-type Props = Shared & { mode: "cal" | "dyn"; setMode: (mode: "cal" | "dyn") => void };
+type Props = Shared & { active: boolean; mode: "cal" | "dyn"; setMode: (mode: "cal" | "dyn") => void };
 
 const DOWS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const DAY_MS = 86_400_000;
@@ -17,7 +17,7 @@ function signed(value: number): string {
 }
 
 /** WeightTab — вкладка «Вес»: ввод замера, сводка, график и календарь месяца. Удаление даёт 5 с на отмену. */
-export function WeightTab({ calMonth, setCalMonth, toast, deferDelete, mode, setMode }: Props) {
+export function WeightTab({ calMonth, setCalMonth, toast, deferDelete, mode, setMode, active }: Props) {
   const [weights, setWeights] = useState<Weight[] | null>(null);
   const [hidden, setHidden] = useState<string | null>(null);
   const [day, setDay] = useState(todayKey);
@@ -34,8 +34,11 @@ export function WeightTab({ calMonth, setCalMonth, toast, deferDelete, mode, set
   }
 
   useEffect(() => {
+    if (!active) return;
+    const saved = peekCache<{ weights: Weight[] }>("/api/weights");
+    if (saved) setWeights(saved.weights);
     void load();
-  }, []);
+  }, [active]);
 
   /** entries — замеры без дня, который сейчас скрыт на время отмены удаления. */
   const entries = (weights ?? []).filter((item) => item.date !== hidden);

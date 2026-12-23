@@ -99,9 +99,9 @@ async def product_image(request: Request, name: str = Query(min_length=1, max_le
             await session.refresh(product, ["image"])
             data, mime_type = product.image, product.image_type
     if not data:
-        return Response(status_code=404)
+        return Response(status_code=404, headers={"Cache-Control": "private, max-age=300"})
     etag = f'"{hashlib.sha1(data).hexdigest()[:16]}"'
-    headers = {"ETag": etag, "Cache-Control": "private, no-cache", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"}
+    headers = {"ETag": etag, "Cache-Control": "private, max-age=86400", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     return Response(content=data, media_type=mime_type, headers=headers)
