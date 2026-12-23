@@ -137,6 +137,11 @@ function reachable(): void {
 /** json — тело запроса с методом и JSON-телом для POST/PUT настроек, чата и каталога. */
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
+/** peekCache — последний сохранённый GET этого пути. Экран рисует его сразу, пока сервер ещё отвечает. */
+export function peekCache<T>(path: string): T | null {
+  return readCache<T>(path, isDevMode());
+}
+
 /** cached — GET с записью в localStorage; если сервер недоступен, отдаёт последний сохранённый ответ. */
 async function cached<T>(path: string): Promise<T> {
   const dev = isDevMode();

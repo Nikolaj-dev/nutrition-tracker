@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Shared } from "../App";
-import { api, isDevMode, messageOf } from "../api";
+import { api, isDevMode, messageOf, peekCache } from "../api";
 import { OVER_COLOR, dayMonth, formatTime, hpColor, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
 import { ACHIEVEMENT_COUNT, achievement, balanceColor, daysLabel, heroLevel, heroRank, unlockedCount } from "../game";
 import { entryFromFood } from "../foods";
@@ -18,19 +18,20 @@ const WATER_STEP = 300;
 const DAY_CLOSES_AT_HOUR = 21;
 const CRITICAL_SHORTFALL = 0.7;
 
-const RING_SEGMENTS = 72;
-
-/** ringSegments — куски кольца HP: доли [начало, длина] круга до текущего прогресса, чтобы каждый кусок красился своим цветом. */
-function ringSegments(ratio: number): [number, number][] {
+/** ringFill — градиент заполненной дуги HP. Одна заливка вместо десятков сегментов, цвет тот же: от красного к зелёному коридору. */
+function ringFill(ratio: number, corridorStart: number): string {
   const end = Math.max(0, Math.min(1, ratio));
-  const step = 1 / RING_SEGMENTS;
-  const pieces: [number, number][] = [];
-  for (let start = 0; start < end - 1e-9; start += step) pieces.push([start, Math.min(step, end - start)]);
-  return pieces;
+  if (end <= 0) return "transparent";
+  const stops = Array.from({ length: 9 }, (_, index) => {
+    const at = (end * index) / 8;
+    return `${hpColor(at, corridorStart)} ${at * 360}deg`;
+  });
+  stops.push(`transparent ${end * 360}deg`);
+  return `conic-gradient(from -90deg, ${stops.join(", ")})`;
 }
 
 type SheetState = { kind: "preset" } | { kind: "manual" } | { kind: "edit"; entry: Entry } | null;
-type Props = Shared & { addIntent: boolean; clearAddIntent: () => void };
+type Props = Shared & { active: boolean; addIntent: boolean; clearAddIntent: () => void };
 type Badge = "ok" | "alert" | null;
 
 /** toEntryDraft — черновик API из формы питания на выбранный день. Собирает ISO-время и копирует КБЖУ. */
@@ -71,7 +72,7 @@ function withoutEntry(data: Dashboard, entry: Entry | undefined): Dashboard {
 }
 
 /** JournalTab — главный экран дня: кольцо HP, вода, БЖУ, список провизии и шторки добавления. */
-export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDelete, addIntent, clearAddIntent }: Props) {
+export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDelete, active, addIntent, clearAddIntent }: Props) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
   const [flash, setFlash] = useState(false);
@@ -115,12 +116,15 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   }
 
   useEffect(() => {
+    if (!active) return;
+    const saved = peekCache<Dashboard>(`/api/dashboard/today?date=${date}`);
+    if (saved) setData(saved);
     void load(date);
     /** reload — после досылки офлайн-очереди заново читает выбранный день. */
     const reload = () => void load(date);
     window.addEventListener(SYNCED_EVENT, reload);
     return () => window.removeEventListener(SYNCED_EVENT, reload);
-  }, [date]);
+  }, [date, active]);
 
   useEffect(() => {
     if (!addIntent) return;
@@ -199,11 +203,11 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     <header className="header">
       <div>
         <div className="date-nav">
-          <button type="button" className="date-btn" onClick={() => setDate(shiftDate(date, -1))}>‹</button>
+          <button type="button" className="date-btn" aria-label="Предыдущий день" onClick={() => setDate(shiftDate(date, -1))}>‹</button>
           <button type="button" className="date-line" onClick={() => setDate(todayKey())}>
             {isToday ? `СЕГОДНЯ • ${dayMonth(date)}` : dayMonth(date)}
           </button>
-          <button type="button" className="date-btn" onClick={() => setDate(shiftDate(date, 1))}>›</button>
+          <button type="button" className="date-btn" aria-label="Следующий день" onClick={() => setDate(shiftDate(date, 1))}>›</button>
         </div>
         <div className="streak-badge">🔥 СТРИК БАЛАНСА: {data?.streak ?? 0} ДН.</div>
       </div>
@@ -261,6 +265,17 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     <section>
       {header}
       {error && <div className="detail-box error">{error}</div>}
+      <div className="quick-actions">
+        <button type="button" className="btn-primary" onClick={() => setSheet({ kind: "preset" })}>
+          <Icon name="plus" size={16} /> Пресет
+        </button>
+        <button type="button" className="btn-outline" onClick={() => setSheet({ kind: "manual" })}>
+          <Icon name="plus" size={16} /> Вручную
+        </button>
+        <button type="button" className="icon-btn bordered" aria-label="Импорт JSON" title="Импорт JSON" onClick={() => openSettings("import")}>
+          <Icon name="json" size={18} />
+        </button>
+      </div>
 
       <div className="core-section">
         <div className={`orb-wrap${flash ? " heal-flash" : ""}`} onAnimationEnd={() => setFlash(false)}>
@@ -282,24 +297,6 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
               transform="rotate(-90 90 90)"
               strokeDasharray={`0 ${CIRC * corridorStart} ${CIRC * (1 - corridorStart)} ${CIRC}`}
             />
-            {eatenHp > calorieLimit ? (
-              <circle cx="90" cy="90" r={R} fill="none" stroke={OVER_COLOR} strokeWidth="8" />
-            ) : (
-              ringSegments(ratio).map(([start, length]) => (
-                <circle
-                  key={start}
-                  cx="90"
-                  cy="90"
-                  r={R}
-                  fill="none"
-                  stroke={hpColor(start + length / 2, corridorStart)}
-                  strokeWidth="8"
-                  transform="rotate(-90 90 90)"
-                  strokeDasharray={`${CIRC * length + 0.6} ${CIRC}`}
-                  strokeDashoffset={-CIRC * start}
-                />
-              ))
-            )}
             <line
               x1={90 + (R - 7) * Math.sin(corridorAngle)}
               y1={90 - (R - 7) * Math.cos(corridorAngle)}
@@ -310,6 +307,10 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
               strokeLinecap="round"
             />
           </svg>
+          <div
+            className="hp-ring"
+            style={{ background: eatenHp > calorieLimit ? OVER_COLOR : ringFill(ratio, corridorStart) }}
+          />
           <div className="orb-center">
             <div className="hp-tag">ТЕКУЩЕЕ HP</div>
             <div className="hp-number" style={{ color }}>{ru(eatenHp)}</div>
@@ -387,17 +388,6 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
       <div className="section-head">
         <h2 className="section-title">Провизия дня</h2>
       </div>
-      <div className="quick-actions">
-        <button type="button" className="btn-primary" onClick={() => setSheet({ kind: "preset" })}>
-          <Icon name="plus" size={16} /> Пресет
-        </button>
-        <button type="button" className="btn-outline" onClick={() => setSheet({ kind: "manual" })}>
-          <Icon name="plus" size={16} /> Вручную
-        </button>
-        <button type="button" className="icon-btn bordered" aria-label="Импорт JSON" title="Импорт JSON" onClick={() => openSettings("import")}>
-          <Icon name="json" size={18} />
-        </button>
-      </div>
       <div className="card-list">
         {visibleDay.entries.length === 0 && (
           <div className="item-card">
@@ -405,27 +395,26 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
           </div>
         )}
         {visibleDay.entries.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            className={`item-card tappable${entry.entry_type === "drink" ? " drink" : ""}`}
-            onClick={() => setSheet({ kind: "edit", entry })}
-          >
-            <ProductThumb name={entry.item_name} type={entry.entry_type} />
-            <div className="item-main">
-              <div className="item-name">{entry.item_name}</div>
-              <div className="item-meta">
-                {formatTime(entry.recorded_at)}
-                {entry.amount_text ? ` • ${entry.amount_text}` : ""}
+          <div key={entry.id} className={`item-card tappable${entry.entry_type === "drink" ? " drink" : ""}`}>
+            <button type="button" className="item-open" onClick={() => setSheet({ kind: "edit", entry })}>
+              <ProductThumb name={entry.item_name} type={entry.entry_type} />
+              <div className="item-main">
+                <div className="item-name">{entry.item_name}</div>
+                <div className="item-meta">
+                  {formatTime(entry.recorded_at)}
+                  {entry.amount_text ? ` • ${entry.amount_text}` : ""}
+                </div>
+                <div className="item-meta">
+                  {ru(entry.calories)} HP <span className="dev-tag">±{ru(entry.calories_dev)}</span> • Б {ru(entry.protein, 1)} · Ж {ru(entry.fat, 1)} · У{" "}
+                  {ru(entry.carbs, 1)} · Кл {ru(entry.fiber, 1)}
+                  {entry.water_ml > 0 && ` • 💧 ${ru(entry.water_ml)} мл`}
+                </div>
               </div>
-              <div className="item-meta">
-                {ru(entry.calories)} HP <span className="dev-tag">±{ru(entry.calories_dev)}</span> • Б {ru(entry.protein, 1)} · Ж {ru(entry.fat, 1)} · У{" "}
-                {ru(entry.carbs, 1)} · Кл {ru(entry.fiber, 1)}
-                {entry.water_ml > 0 && ` • 💧 ${ru(entry.water_ml)} мл`}
-              </div>
-            </div>
-            <span className="item-chevron"><Icon name="chevron" size={16} /></span>
-          </button>
+            </button>
+            <button type="button" className="icon-btn item-delete" aria-label={`Удалить «${entry.item_name}»`} onClick={() => remove(entry)}>
+              <Icon name="trash" size={16} />
+            </button>
+          </div>
         ))}
       </div>
 

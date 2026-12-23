@@ -15,6 +15,7 @@ from app.db.models import ChatMessage, NutritionEntry
 from app.db.session import MainSessionLocal
 from app.services import gemini, network
 from app.services.applog import error_details, log_event
+from app.services.repository import forget_calorie_totals
 
 POLL_SECONDS = 25
 TIMEOUT = httpx.Timeout(POLL_SECONDS + 20.0, connect=10.0)
@@ -369,6 +370,8 @@ class TelegramBot:
                     await session.delete(entry)
                     removed += 1
             await session.commit()
+        if removed:
+            forget_calorie_totals()
         if days:
             await self.mirror.push_dates(sorted(days))
         await self.call("answerCallbackQuery", callback_query_id=query["id"], text=f"Удалено записей: {removed}" if removed else "Записи уже удалены")

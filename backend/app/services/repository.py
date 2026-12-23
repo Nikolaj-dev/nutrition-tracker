@@ -11,9 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timeutil import now_tz, today_in_zone
 from app.db.models import NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
+from app.db.session import dev_mode
 from app.schemas.nutrition import EntryIn
 from app.services import norms
 from app.services.ids import entry_id_base, entry_sort_key, id_prefix_pattern
+
+# Суммы калорий по дням для стрика. Ключ — DEV или обычная схема. Сбрасывается после записи еды и смены норм.
+_calorie_totals: dict[bool, tuple[date, dict[date, float]]] = {}
 
 ENTRY_FIELDS = (
     "recorded_at",
@@ -82,14 +86,27 @@ async def entries_between(session: AsyncSession, start: date, end: date) -> list
     return list(rows)
 
 
+def forget_calorie_totals() -> None:
+    """Сбрасывает сохранённые суммы калорий. Нужна после новой еды, удаления и пересчёта норм."""
+    _calorie_totals.clear()
+
+
 async def calories_by_day(session: AsyncSession, start: date, end: date) -> dict[date, float]:
     """Сумма калорий по дням. По ней считаются стрик, рекорд и календарь месяца."""
+    # Полная история нужна дашборду на каждый запрос журнала. Пока записи не менялись, повторно её не считаем.
+    if start <= date.min:
+        cached = _calorie_totals.get(dev_mode.get())
+        if cached is not None and cached[0] >= end:
+            return {day: total for day, total in cached[1].items() if day <= end}
     rows = await session.execute(
         select(NutritionEntry.consumed_date, func.sum(NutritionEntry.calories))
         .where(NutritionEntry.consumed_date >= start, NutritionEntry.consumed_date <= end)
         .group_by(NutritionEntry.consumed_date)
     )
-    return {day: float(total or 0) for day, total in rows}
+    totals = {day: float(total or 0) for day, total in rows}
+    if start <= date.min:
+        _calorie_totals[dev_mode.get()] = (end, totals)
+    return totals
 
 
 async def taken_ids_for(session: AsyncSession, entries: list[EntryIn]) -> set[str]:
@@ -135,6 +152,7 @@ async def upsert_entry(session: AsyncSession, entry: EntryIn, raw: dict) -> None
         set_={field: getattr(excluded, field) for field in (*ENTRY_FIELDS, "raw_json")},
     )
     await session.execute(statement)
+    forget_calorie_totals()
 
 
 async def water_extra(session: AsyncSession, day: date) -> int:
@@ -181,6 +199,8 @@ async def sync_current_weight(session: AsyncSession) -> bool:
         settings.current_weight_kg = latest.weight_kg
     changed = norms.apply(settings, today_in_zone())
     settings.updated_at = now_tz()
+    if changed:
+        forget_calorie_totals()
     return changed
 
 

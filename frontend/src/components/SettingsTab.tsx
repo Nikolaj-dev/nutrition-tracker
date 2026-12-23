@@ -100,10 +100,10 @@ function githubHealth(status: SyncStatus | null): { health: Health; text: string
   return github.last_success_at ? { health: "ok", text: formatStamp(github.last_success_at) } : { health: "warn", text: "ждёт выгрузки" };
 }
 
-type Props = Shared & { focus: SettingsSection | null };
+type Props = Shared & { active: boolean; focus: SettingsSection | null };
 
 /** SettingsTab — вкладка настроек: сервер, цели, бэкапы, импорт, прокси, Telegram, журнал событий и DEV-режим. */
-export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props) {
+export function SettingsTab({ date, setDate, toast, logout, focus, goTo, active }: Props) {
   const [open, setOpen] = useState<Set<SettingsSection>>(() => new Set<SettingsSection>(focus ? [focus, "server", "services"] : ["server", "services"]));
   const [server, setServer] = useState<ServerCheck | null>(null);
   const [pinging, setPinging] = useState(false);
@@ -165,15 +165,15 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   }
 
   useEffect(() => {
+    if (!active) return;
     void loadSystem();
     api.network().then(setNet, () => undefined);
-    void checkServices();
     setPinging(true);
     checkServer().then((result) => {
       setServer(result);
       setPinging(false);
     });
-  }, []);
+  }, [active]);
 
   useEffect(() => {
     if (!focus) return;

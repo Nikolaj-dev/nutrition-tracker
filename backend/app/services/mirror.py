@@ -27,6 +27,7 @@ from app.services.repository import (
     default_settings,
     ensure_settings,
     entries_for_date,
+    forget_calorie_totals,
     match_existing_ids,
     taken_ids_for,
     upsert_entry,
@@ -394,6 +395,7 @@ class MirrorService:
                 for model in (NutritionEntry, WaterLog, Preset, ChatMessage, Product):
                     await session.execute(delete(model))
                 await session.commit()
+                forget_calorie_totals()
             result = await self._push_unlocked(sorted(days), photos=True)
         details = f"Удалено записей: {entries}. Бэкапы пересобраны по дням: {len(days)}. {result.details}"
         status = result.status
@@ -406,6 +408,7 @@ class MirrorService:
         try:
             async with SessionLocal() as session:
                 await session.execute(delete(NutritionEntry))
+                forget_calorie_totals()
                 await session.execute(delete(WaterLog))
                 await session.execute(delete(WeightLog))
                 now = now_tz()

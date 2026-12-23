@@ -71,7 +71,7 @@ export function App() {
     setAccess("signed-out");
   }
 
-  if (access === "checking") return null;
+  if (access === "checking") return <div className="boot-screen">Загрузка AnemoBook…</div>;
   if (access === "signed-out") return <LoginScreen onSuccess={() => setAccess("signed-in")} />;
   return <Tracker logout={access === "signed-in" ? () => void logout() : null} />;
 }
@@ -82,6 +82,7 @@ type PendingDelete = { commit: () => Promise<void>; timer: number };
 /** Tracker — оболочка приложения: вкладки, выбранный день, тосты, отложенное удаление и баннер сети. */
 function Tracker({ logout }: { logout: (() => void) | null }) {
   const [tab, setTab] = useState<Tab>(tabFromUrl);
+  const [mounted, setMounted] = useState<Tab[]>(() => [tabFromUrl()]);
   const [date, setDate] = useState(todayKey);
   const [calMonth, setCalMonth] = useState(() => todayKey().slice(0, 7));
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
@@ -164,6 +165,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
   function goTo(next: Tab) {
     if (next !== "settings") setSettingsFocus(null);
     if (next === "chat" && tab !== "chat") returnTab.current = tab;
+    setMounted((current) => (current.includes(next) || next === "chat" ? current : [...current, next]));
     setTab(next);
   }
 
@@ -175,11 +177,11 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
     goTo,
     openSettings: (section) => {
       setSettingsFocus(section);
-      setTab("settings");
+      goTo("settings");
     },
     startAddFood: () => {
       setAddFoodIntent(true);
-      setTab("journal");
+      goTo("journal");
     },
     toast,
     deferDelete,
@@ -202,13 +204,36 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
       <div className={`toast${toastShown ? " show" : ""}`}>{toastText}</div>
       {tab === "chat" && <ChatTab {...shared} onClose={() => goTo(returnTab.current)} />}
       <main className="app" hidden={tab === "chat"}>
-        {tab === "journal" && <JournalTab {...shared} addIntent={addFoodIntent} clearAddIntent={() => setAddFoodIntent(false)} />}
-        {tab === "presets" && <PresetsTab {...shared} />}
-        {tab === "analytics" && (
-          <AnalyticsTab {...shared} range={prefs.chartRange} setRange={(chartRange) => setPrefs({ ...prefs, chartRange })} />
+        {mounted.includes("journal") && (
+          <div hidden={tab !== "journal"}>
+            <JournalTab {...shared} active={tab === "journal"} addIntent={addFoodIntent} clearAddIntent={() => setAddFoodIntent(false)} />
+          </div>
         )}
-        {tab === "weight" && <WeightTab {...shared} mode={prefs.weightMode} setMode={(weightMode) => setPrefs({ ...prefs, weightMode })} />}
-        {tab === "settings" && <SettingsTab {...shared} focus={settingsFocus} />}
+        {mounted.includes("presets") && (
+          <div hidden={tab !== "presets"}>
+            <PresetsTab {...shared} active={tab === "presets"} />
+          </div>
+        )}
+        {mounted.includes("analytics") && (
+          <div hidden={tab !== "analytics"}>
+            <AnalyticsTab
+              {...shared}
+              active={tab === "analytics"}
+              range={prefs.chartRange}
+              setRange={(chartRange) => setPrefs({ ...prefs, chartRange })}
+            />
+          </div>
+        )}
+        {mounted.includes("weight") && (
+          <div hidden={tab !== "weight"}>
+            <WeightTab {...shared} active={tab === "weight"} mode={prefs.weightMode} setMode={(weightMode) => setPrefs({ ...prefs, weightMode })} />
+          </div>
+        )}
+        {mounted.includes("settings") && (
+          <div hidden={tab !== "settings"}>
+            <SettingsTab {...shared} active={tab === "settings"} focus={settingsFocus} />
+          </div>
+        )}
       </main>
       {snack && (
         <div className="snackbar" role="status">
