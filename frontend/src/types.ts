@@ -122,11 +122,12 @@ export type Dish = {
   carbs: number;
   fiber: number;
   water_ml?: number | null;
+  section?: string;
 };
 
 export type DishDraft = Omit<Dish, "id">;
 
-export type JournalFood = DishDraft & { key: string; uses: number; last_date: string };
+export type JournalFood = DishDraft & { key: string; uses: number; last_date: string; calories_known?: boolean };
 
 export type Product = {
   id: number;

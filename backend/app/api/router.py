@@ -15,7 +15,7 @@ from app.core.timeutil import ZONE, as_zone, iso_seconds, now_tz, num, today_in_
 from app.db.models import Dish, NutritionEntry, SyncLog, UserSettings, WeightLog
 from app.db.session import dev_mode, get_session
 from app.schemas.nutrition import DishApply, DishCreate, EntryCreate, EntryIn, SettingsPatch, WaterDelta, WeightIn
-from app.services import catalog, norms
+from app.services import catalog, meal_plan, norms
 from app.services.backup import canonical_entry, dish_document
 from app.services.calculator import best_streak, build_history, in_norm, streak_until, summarize, zone_for
 from app.services.dev_seed import SEED_DAYS, reseed
@@ -80,7 +80,12 @@ def log_payload(row: SyncLog) -> dict:
 
 def dish_payload(row: Dish) -> dict:
     """Блюдо меню для списка в приложении."""
-    return {"id": row.id, **dish_document(row)}
+    return {"id": row.id, "section": "user", **dish_document(row)}
+
+
+def plan_dish_payload(dish: dict) -> dict:
+    """Блюдо из файла плана в том же виде, что и сохранённое блюдо меню."""
+    return {key: dish[key] for key in ("id", "section", "name", "entry_type", "amount_text", "grams_est", "calories", "calories_dev", "protein", "fat", "carbs", "fiber", "water_ml")}
 
 
 def mirror_of(request: Request):
@@ -353,8 +358,10 @@ async def delete_weight(day: date, request: Request, session: AsyncSession = Dep
 
 @router.get("/menu")
 async def list_menu(session: AsyncSession = Depends(get_session)):
-    """Блюда меню для быстрого добавления в журнал."""
-    return {"dishes": [dish_payload(row) for row in await all_dishes(session)]}
+    """Блюда меню и блюда из файла плана, которые можно добавить в журнал."""
+    saved = [dish_payload(row) for row in await all_dishes(session)]
+    planned = [plan_dish_payload(dish) for dish in await meal_plan.visible_dishes(session)]
+    return {"dishes": saved + planned}
 
 
 @router.post("/menu", status_code=201)
@@ -370,7 +377,18 @@ async def create_dish(body: DishCreate, request: Request, session: AsyncSession 
 
 @router.put("/menu/{dish_id}")
 async def update_dish(dish_id: int, body: DishCreate, request: Request, session: AsyncSession = Depends(get_session)):
-    """Обновляет сохранённое блюдо меню."""
+    """Обновляет сохранённое блюдо. Правка блюда из файла плана сохраняет свою копию."""
+    if dish_id < 0:
+        planned = meal_plan.dish_by_id(dish_id)
+        if planned is None or planned["key"] in await meal_plan.hidden_keys(session):
+            raise HTTPException(status_code=404, detail="Блюдо не найдено")
+        row = Dish(**body.model_dump(), created_at=now_tz())
+        session.add(row)
+        await meal_plan.hide_dish(session, planned["key"])
+        await session.commit()
+        await session.refresh(row)
+        await mirror_of(request).push_dates([])
+        return dish_payload(row)
     row = await session.get(Dish, dish_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Блюдо не найдено")
@@ -384,7 +402,15 @@ async def update_dish(dish_id: int, body: DishCreate, request: Request, session:
 
 @router.delete("/menu/{dish_id}", status_code=204)
 async def delete_dish(dish_id: int, request: Request, session: AsyncSession = Depends(get_session)):
-    """Удаляет блюдо меню. Записи журнала, созданные из него, остаются."""
+    """Удаляет блюдо меню. Блюдо из файла плана скрывается, сам файл не меняется. Записи журнала остаются."""
+    if dish_id < 0:
+        planned = meal_plan.dish_by_id(dish_id)
+        if planned is None:
+            raise HTTPException(status_code=404, detail="Блюдо не найдено")
+        await meal_plan.hide_dish(session, planned["key"])
+        await session.commit()
+        await mirror_of(request).push_dates([])
+        return Response(status_code=204)
     row = await session.get(Dish, dish_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Блюдо не найдено")
@@ -397,6 +423,17 @@ async def delete_dish(dish_id: int, request: Request, session: AsyncSession = De
 @router.post("/menu/{dish_id}/apply", status_code=201)
 async def apply_dish(dish_id: int, body: DishApply, request: Request, session: AsyncSession = Depends(get_session)):
     """Добавляет порцию блюда меню в журнал выбранного дня."""
+    if dish_id < 0:
+        planned = meal_plan.dish_by_id(dish_id)
+        if planned is None or planned["key"] in await meal_plan.hidden_keys(session):
+            raise HTTPException(status_code=404, detail="Блюдо не найдено")
+        fields = plan_dish_payload(planned)
+        fields.pop("id")
+        fields.pop("section")
+        fields["item_name"] = fields.pop("name")
+        raw = await create_entry_row(session, EntryCreate(consumed_date=body.date, **fields))
+        await mirror_of(request).push_dates([body.date])
+        return raw
     row = await session.get(Dish, dish_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Блюдо не найдено")

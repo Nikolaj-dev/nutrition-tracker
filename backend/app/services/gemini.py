@@ -21,7 +21,7 @@ HISTORY_LIMIT = 12
 # Background jobs (picture search) wait out "high demand" answers instead of giving up for minutes.
 BUSY_STATUSES = (429, 503)
 BUSY_PAUSES = (5, 15, 40)
-REFERENCE_LIMIT = 60
+REFERENCE_LIMIT = 200
 GOOGLE_API = "https://generativelanguage.googleapis.com/"
 
 PER_100 = ("kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "fiber_100g")

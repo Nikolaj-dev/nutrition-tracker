@@ -4,6 +4,7 @@ import base64
 import binascii
 import hashlib
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -14,7 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.timeutil import now_tz, today_in_zone
 from app.db.models import NutritionEntry, Product
 from app.db.session import MainSessionLocal, get_session
-from app.services import catalog
+from app.services import catalog, meal_plan
+from app.services.catalog import name_key
 from app.services.frequent import frequent_foods
 from app.services.product_images import finder, sniff
 from app.services.repository import all_dishes
@@ -70,12 +72,20 @@ async def journal_products(
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     session: AsyncSession = Depends(get_session),
 ):
-    """Частые продукты из журнала, которых ещё нет среди блюд меню."""
+    """Продукты из журнала и продукты из файла плана. Блюда меню в список не попадают."""
     since = today_in_zone() - timedelta(days=days - 1)
     entries = await session.scalars(
         select(NutritionEntry).where(NutritionEntry.consumed_date >= since).order_by(NutritionEntry.recorded_at.desc())
     )
-    return {"items": frequent_foods(entries, await all_dishes(session), limit)}
+    dishes = list(await all_dishes(session)) + [SimpleNamespace(name=dish["name"]) for dish in await meal_plan.visible_dishes(session)]
+    items = frequent_foods(entries, dishes, limit)
+    seen = {item["key"] for item in items}
+    dish_names = {name_key(dish.name) for dish in dishes}
+    for product in meal_plan.products():
+        if product["key"] in seen or product["key"] in dish_names:
+            continue
+        items.append(product)
+    return {"items": items}
 
 
 @router.get("/products")

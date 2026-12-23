@@ -1,0 +1,6658 @@
+{
+  "metadata": {
+    "title": "Полный план питания (оцифровка 14 инфографик)",
+    "language": "ru",
+    "target_daily_calories_kcal": 2150,
+    "source_images_count": 14,
+    "source_images": [
+      {
+        "file": "1000042566.png",
+        "section": "weekly_plan.monday",
+        "title": "Понедельник — План питания"
+      },
+      {
+        "file": "1000042600.png",
+        "section": "weekly_plan.tuesday",
+        "title": "Вторник — План питания"
+      },
+      {
+        "file": "1000042599.png",
+        "section": "weekly_plan.wednesday",
+        "title": "Среда — План питания"
+      },
+      {
+        "file": "1000042598.png",
+        "section": "weekly_plan.thursday",
+        "title": "Четверг — План питания"
+      },
+      {
+        "file": "1000042597.png",
+        "section": "weekly_plan.friday",
+        "title": "Пятница — План питания"
+      },
+      {
+        "file": "1000042596.png",
+        "section": "weekly_plan.saturday",
+        "title": "Суббота — План питания"
+      },
+      {
+        "file": "1000042595.png",
+        "section": "weekly_plan.sunday",
+        "title": "Воскресенье — План питания"
+      },
+      {
+        "file": "1000042593.png",
+        "section": "meal_catalogs.breakfasts",
+        "title": "21 вариант завтраков"
+      },
+      {
+        "file": "1000042592.png",
+        "section": "meal_catalogs.lunches",
+        "title": "25 вариантов обедов"
+      },
+      {
+        "file": "1000042591.png",
+        "section": "meal_catalogs.dinners",
+        "title": "25 вариантов ужинов"
+      },
+      {
+        "file": "1000042590.png",
+        "section": "meal_catalogs.snacks",
+        "title": "25 вариантов перекусов"
+      },
+      {
+        "file": "1000042589.png",
+        "section": "meal_catalogs.airfryer_dishes",
+        "title": "15 простых блюд для аэрогриля"
+      },
+      {
+        "file": "1000042588.png",
+        "section": "sauces",
+        "title": "Соусы для вкусных блюд (15 вариантов)"
+      },
+      {
+        "file": "1000042594.png",
+        "section": "product_substitutions",
+        "title": "Система взаимозаменяемых продуктов"
+      }
+    ],
+    "units_legend": {
+      "protein_g": "Б — белки (г)",
+      "fat_g": "Ж — жиры (г)",
+      "carbs_g": "У — углеводы (г)",
+      "fiber_g": "Клетчатка (г)",
+      "calories_kcal": "ккал"
+    },
+    "digitization_notes": "Все данные перенесены из 14 исходных изображений. В отдельных карточках (особенно в каталогах ужинов и перекусов) встречаются мелкие артефакты генерации текста в числах БЖУ или граммовках — они помечены в поле source_note."
+  },
+  "weekly_plan": [
+    {
+      "day_id": "monday",
+      "day_name": "Понедельник",
+      "source_image": "1000042566.png",
+      "daily_totals": {
+        "calories_kcal": 2150,
+        "protein_g": 160,
+        "fat_g": 65,
+        "carbs_g": 240
+      },
+      "meals": [
+        {
+          "slot": "breakfast",
+          "slot_name": "Завтрак",
+          "time": "08:00",
+          "dish_name": "Овсянка + яйца",
+          "nutrition": {
+            "calories_kcal": 600,
+            "protein_g": 27,
+            "fat_g": 20,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Овсяные хлопья",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Молоко 2,5%",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            }
+          ]
+        },
+        {
+          "slot": "lunch",
+          "slot_name": "Обед",
+          "time": "13:00",
+          "dish_name": "Гречка с курицей",
+          "nutrition": {
+            "calories_kcal": 680,
+            "protein_g": 60,
+            "fat_g": 18,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Куриная грудка",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Гречка (сухая)",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, паприка",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "slot": "snack",
+          "slot_name": "Перекус",
+          "time": "16:00",
+          "dish_name": "Творог с яблоком",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 32,
+            "fat_g": 10,
+            "carbs_g": 30
+          },
+          "ingredients": [
+            {
+              "name": "Творог 5%",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 200,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "slot": "dinner",
+          "slot_name": "Ужин",
+          "time": "19:00",
+          "dish_name": "Картофель с куриным бедром",
+          "nutrition": {
+            "calories_kcal": 570,
+            "protein_g": 40,
+            "fat_g": 17,
+            "carbs_g": 65
+          },
+          "ingredients": [
+            {
+              "name": "Куриное бедро (без кожи)",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Помидоры",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Специи",
+              "amount": "по вкусу"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "day_id": "tuesday",
+      "day_name": "Вторник",
+      "source_image": "1000042600.png",
+      "daily_totals": {
+        "calories_kcal": 2150,
+        "protein_g": 156,
+        "fat_g": 65,
+        "carbs_g": 233
+      },
+      "meals": [
+        {
+          "slot": "breakfast",
+          "slot_name": "Завтрак",
+          "time": "08:00",
+          "dish_name": "Яйца, хлеб, сыр, помидор",
+          "nutrition": {
+            "calories_kcal": 525,
+            "protein_g": 28,
+            "fat_g": 22,
+            "carbs_g": 52
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт.",
+              "note": "100 г"
+            },
+            {
+              "name": "Хлеб",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 20,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Чай / кофе",
+              "amount": "без сахара"
+            }
+          ]
+        },
+        {
+          "slot": "lunch",
+          "slot_name": "Обед",
+          "time": "13:00",
+          "dish_name": "Куриная печень с рисом",
+          "nutrition": {
+            "calories_kcal": 690,
+            "protein_g": 52,
+            "fat_g": 20,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Куриная печень",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, паприка",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "slot": "snack",
+          "slot_name": "Перекус",
+          "time": "16:00",
+          "dish_name": "Натуральный йогурт с яблоком",
+          "nutrition": {
+            "calories_kcal": 245,
+            "protein_g": 10,
+            "fat_g": 7,
+            "carbs_g": 36
+          },
+          "ingredients": [
+            {
+              "name": "Натуральный йогурт (без сахара)",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 180,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "slot": "dinner",
+          "slot_name": "Ужин",
+          "time": "19:00",
+          "dish_name": "Филе индейки с макаронами",
+          "nutrition": {
+            "calories_kcal": 670,
+            "protein_g": 66,
+            "fat_g": 16,
+            "carbs_g": 73
+          },
+          "ingredients": [
+            {
+              "name": "Филе индейки",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Болгарский перец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, чеснок",
+              "amount": "по вкусу"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "day_id": "wednesday",
+      "day_name": "Среда",
+      "source_image": "1000042599.png",
+      "daily_totals": {
+        "calories_kcal": 2150,
+        "protein_g": 150,
+        "fat_g": 70,
+        "carbs_g": 220
+      },
+      "meals": [
+        {
+          "slot": "breakfast",
+          "slot_name": "Завтрак",
+          "time": "08:00",
+          "dish_name": "Яйца, бутерброды и овощи",
+          "nutrition": {
+            "calories_kcal": 540,
+            "protein_g": 32,
+            "fat_g": 24,
+            "carbs_g": 47
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 3,
+              "unit": "шт."
+            },
+            {
+              "name": "Хлеб ржано-пшеничный",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 20,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 5,
+              "unit": "г",
+              "note": "на изображении напечатано '5 г' (вероятно сместилось с масла, см. аналогичный завтрак №3 с 100 г огурца)"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Чай / кофе",
+              "amount": "без сахара"
+            }
+          ]
+        },
+        {
+          "slot": "lunch",
+          "slot_name": "Обед",
+          "time": "13:00",
+          "dish_name": "Говядина с картофелем и капустным салатом",
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 42,
+            "fat_g": 20,
+            "carbs_g": 78
+          },
+          "ingredients": [
+            {
+              "name": "Говядина (нежирная)",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, паприка, чеснок",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "slot": "snack",
+          "slot_name": "Перекус",
+          "time": "16:00",
+          "dish_name": "Кефир, банан и арахис",
+          "nutrition": {
+            "calories_kcal": 260,
+            "protein_g": 15,
+            "fat_g": 13,
+            "carbs_g": 35
+          },
+          "ingredients": [
+            {
+              "name": "Кефир 2,5%",
+              "amount": 300,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Арахис",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "slot": "dinner",
+          "slot_name": "Ужин",
+          "time": "19:00",
+          "dish_name": "Чечевица с куриным бедром",
+          "nutrition": {
+            "calories_kcal": 690,
+            "protein_g": 61,
+            "fat_g": 18,
+            "carbs_g": 61
+          },
+          "ingredients": [
+            {
+              "name": "Чечевица (сухая)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Куриное бедро (без кожи)",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, паприка, чеснок",
+              "amount": "по вкусу"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "day_id": "thursday",
+      "day_name": "Четверг",
+      "source_image": "1000042598.png",
+      "daily_totals": {
+        "calories_kcal": 2150,
+        "protein_g": 155,
+        "fat_g": 65,
+        "carbs_g": 240
+      },
+      "key_vitamins_and_minerals": [
+        {
+          "code": "A",
+          "name": "Витамин A",
+          "sources": "морковь, овощи"
+        },
+        {
+          "code": "C",
+          "name": "Витамин C",
+          "sources": "апельсин, перец"
+        },
+        {
+          "code": "D",
+          "name": "Витамин D",
+          "sources": "яйца, молоко"
+        },
+        {
+          "code": "Ca",
+          "name": "Кальций",
+          "sources": "молочные продукты"
+        },
+        {
+          "code": "Fe",
+          "name": "Железо",
+          "sources": "говядина, фасоль"
+        },
+        {
+          "code": "Mg",
+          "name": "Магний",
+          "sources": "овсянка, семечки"
+        },
+        {
+          "code": "Zn",
+          "name": "Цинк",
+          "sources": "мясо, семечки"
+        },
+        {
+          "code": "Fiber",
+          "name": "Клетчатка",
+          "sources": "овощи, крупы, бобовые"
+        }
+      ],
+      "meals": [
+        {
+          "slot": "breakfast",
+          "slot_name": "Завтрак",
+          "time": "08:00",
+          "dish_name": "Овсянка с творогом, ягодами и орехами",
+          "nutrition": {
+            "calories_kcal": 550,
+            "protein_g": 32,
+            "fat_g": 17,
+            "carbs_g": 66
+          },
+          "ingredients": [
+            {
+              "name": "Овсяные хлопья",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Молоко 2,5%",
+              "amount": 200,
+              "unit": "мл"
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Ягоды (замороженные)",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Банан",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Грецкие орехи",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Корица",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "slot": "lunch",
+          "slot_name": "Обед",
+          "time": "13:00",
+          "dish_name": "Говядина с фасолью и рисом",
+          "nutrition": {
+            "calories_kcal": 700,
+            "protein_g": 42,
+            "fat_g": 20,
+            "carbs_g": 78
+          },
+          "ingredients": [
+            {
+              "name": "Говядина (нежирная)",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Фасоль красная (готовая)",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Болгарский перец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Томатная паста",
+              "amount": 30,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, чеснок",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "slot": "snack",
+          "slot_name": "Перекус",
+          "time": "16:00",
+          "dish_name": "Кефир с апельсином и семечками",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 12,
+            "fat_g": 11,
+            "carbs_g": 38
+          },
+          "ingredients": [
+            {
+              "name": "Кефир 2,5%",
+              "amount": 300,
+              "unit": "мл"
+            },
+            {
+              "name": "Апельсин (очищенная мякоть)",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 15,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "slot": "dinner",
+          "slot_name": "Ужин",
+          "time": "19:00",
+          "dish_name": "Курица с перловкой и овощами",
+          "nutrition": {
+            "calories_kcal": 600,
+            "protein_g": 40,
+            "fat_g": 17,
+            "carbs_g": 60
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 170,
+              "unit": "г"
+            },
+            {
+              "name": "Перловка (сухая)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидоры",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Зелень",
+              "amount": 30,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец",
+              "amount": "по вкусу"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "day_id": "friday",
+      "day_name": "Пятница",
+      "source_image": "1000042597.png",
+      "daily_totals": {
+        "calories_kcal": 2150,
+        "protein_g": 156,
+        "fat_g": 65,
+        "carbs_g": 230,
+        "fiber_g": 30
+      },
+      "meals": [
+        {
+          "slot": "breakfast",
+          "slot_name": "Завтрак",
+          "time": "08:00",
+          "dish_name": "Пшённая каша с бананом и яйцами",
+          "nutrition": {
+            "calories_kcal": 575,
+            "protein_g": 28,
+            "fat_g": 24,
+            "carbs_g": 66
+          },
+          "ingredients": [
+            {
+              "name": "Пшено",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Молоко 2,5%",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            },
+            {
+              "name": "Семечки подсолнечника",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Корица",
+              "amount": "по вкусу"
+            },
+            {
+              "name": "Чай / кофе",
+              "amount": "без сахара"
+            }
+          ]
+        },
+        {
+          "slot": "lunch",
+          "slot_name": "Обед",
+          "time": "13:00",
+          "dish_name": "Говядина с перловкой и овощами",
+          "nutrition": {
+            "calories_kcal": 680,
+            "protein_g": 42,
+            "fat_g": 20,
+            "carbs_g": 78
+          },
+          "ingredients": [
+            {
+              "name": "Говядина (нежирная)",
+              "amount": 160,
+              "unit": "г"
+            },
+            {
+              "name": "Перловка (сухая)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, паприка, чеснок",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "slot": "snack",
+          "slot_name": "Перекус",
+          "time": "16:00",
+          "dish_name": "Кефир с творогом и ягодами",
+          "nutrition": {
+            "calories_kcal": 260,
+            "protein_g": 28,
+            "fat_g": 9,
+            "carbs_g": 24
+          },
+          "ingredients": [
+            {
+              "name": "Кефир 2,5%",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Ягоды (замороженные)",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Мёд",
+              "amount": 5,
+              "unit": "г"
+            }
+          ],
+          "source_note": "На фото строка '5 г' визуально продублирована под ягодами и мёдом"
+        },
+        {
+          "slot": "dinner",
+          "slot_name": "Ужин",
+          "time": "19:00",
+          "dish_name": "Чечевица с курицей и овощами",
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 58,
+            "fat_g": 17,
+            "carbs_g": 58
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Чечевица (сухая)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Болгарский перец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, куркума, чеснок",
+              "amount": "по вкусу"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "day_id": "saturday",
+      "day_name": "Суббота",
+      "source_image": "1000042596.png",
+      "daily_totals": {
+        "calories_kcal": 2150,
+        "protein_g": 147,
+        "fat_g": 69,
+        "carbs_g": 221,
+        "fiber_g": 28
+      },
+      "meals": [
+        {
+          "slot": "breakfast",
+          "slot_name": "Завтрак",
+          "time": "08:00",
+          "dish_name": "Омлет с творогом, хлебом и овощами",
+          "nutrition": {
+            "calories_kcal": 570,
+            "protein_g": 35,
+            "fat_g": 25,
+            "carbs_g": 52
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 3,
+              "unit": "шт."
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Хлеб",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 100,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "slot": "lunch",
+          "slot_name": "Обед",
+          "time": "13:00",
+          "dish_name": "Минтай с картофелем и капустным салатом",
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 52,
+            "fat_g": 14,
+            "carbs_g": 78
+          },
+          "ingredients": [
+            {
+              "name": "Минтай (замороженный)",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Лимонный сок, соль, перец",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "slot": "snack",
+          "slot_name": "Перекус",
+          "time": "16:00",
+          "dish_name": "Кефир с апельсином и семечками",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 12,
+            "fat_g": 15,
+            "carbs_g": 33
+          },
+          "ingredients": [
+            {
+              "name": "Кефир 2,5%",
+              "amount": 300,
+              "unit": "мл"
+            },
+            {
+              "name": "Апельсин (очищенная мякоть)",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Семечки подсолнечника",
+              "amount": 15,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "slot": "dinner",
+          "slot_name": "Ужин",
+          "time": "19:00",
+          "dish_name": "Индейка с рисом и овощами",
+          "nutrition": {
+            "calories_kcal": 630,
+            "protein_g": 48,
+            "fat_g": 15,
+            "carbs_g": 58
+          },
+          "ingredients": [
+            {
+              "name": "Филе индейки",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Болгарский перец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, специи",
+              "amount": "по вкусу"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "day_id": "sunday",
+      "day_name": "Воскресенье",
+      "source_image": "1000042595.png",
+      "daily_totals": {
+        "calories_kcal": 2150,
+        "protein_g": 162,
+        "fat_g": 79,
+        "carbs_g": 212,
+        "fiber_g": 30
+      },
+      "meals": [
+        {
+          "slot": "breakfast",
+          "slot_name": "Завтрак",
+          "time": "08:00",
+          "dish_name": "Омлет с овощами, сыром и хлебом",
+          "nutrition": {
+            "calories_kcal": 600,
+            "protein_g": 33,
+            "fat_g": 29,
+            "carbs_g": 52
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 3,
+              "unit": "шт."
+            },
+            {
+              "name": "Сыр",
+              "amount": 25,
+              "unit": "г"
+            },
+            {
+              "name": "Хлеб цельнозерновой",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "slot": "lunch",
+          "slot_name": "Обед",
+          "time": "13:00",
+          "dish_name": "Конина с гречкой и овощами",
+          "nutrition": {
+            "calories_kcal": 700,
+            "protein_g": 56,
+            "fat_g": 24,
+            "carbs_g": 68
+          },
+          "ingredients": [
+            {
+              "name": "Конина (мякоть)",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Гречка (сухая)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Болгарский перец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, паприка, чеснок",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "slot": "snack",
+          "slot_name": "Перекус",
+          "time": "16:00",
+          "dish_name": "Творог с ягодами и бананом",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 27,
+            "fat_g": 11,
+            "carbs_g": 32
+          },
+          "ingredients": [
+            {
+              "name": "Творог 5%",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Ягоды (замороженные)",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Банан",
+              "amount": 80,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "slot": "dinner",
+          "slot_name": "Ужин",
+          "time": "19:00",
+          "dish_name": "Курица с фасолью, картофелем и овощами",
+          "nutrition": {
+            "calories_kcal": 550,
+            "protein_g": 46,
+            "fat_g": 15,
+            "carbs_g": 60
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Фасоль (готовая)",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Растительное масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Соль, перец, специи",
+              "amount": "по вкусу"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "meal_catalogs": {
+    "breakfasts": {
+      "title": "21 вариант завтраков",
+      "source_image": "1000042593.png",
+      "stated_calorie_range": "520-560 ккал",
+      "tips": [
+        "Выбирай любой завтрак — все взаимозаменяемы",
+        "Можно менять продукты внутри групп (см. таблицу замен)",
+        "Сохраняй общий калораж дня (~2150 ккал)",
+        "Подстраивай под свои вкусы и наличие продуктов"
+      ],
+      "items": [
+        {
+          "id": 1,
+          "name": "Геркулес с бананом и яйцами",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 520,
+            "protein_g": 25,
+            "fat_g": 18,
+            "carbs_g": 65
+          },
+          "ingredients": [
+            {
+              "name": "Геркулес",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 200,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "name": "Яйца, хлеб, сыр, овощи",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 520,
+            "protein_g": 27,
+            "fat_g": 24,
+            "carbs_g": 50
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            },
+            {
+              "name": "Хлеб",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Твёрдый сыр",
+              "amount": 20,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Яйца, хлеб, сыр, овощи",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 550,
+            "protein_g": 31,
+            "fat_g": 26,
+            "carbs_g": 50
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 3,
+              "unit": "шт."
+            },
+            {
+              "name": "Хлеб",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Твёрдый сыр",
+              "amount": 20,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "name": "Геркулес с творогом и фруктом",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 540,
+            "protein_g": 28,
+            "fat_g": 20,
+            "carbs_g": 60
+          },
+          "ingredients": [
+            {
+              "name": "Геркулес",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 200,
+              "unit": "мл"
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Банан",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Грецкие орехи",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "name": "Пшённая каша с бананом и яйцами",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 560,
+            "protein_g": 25,
+            "fat_g": 20,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Пшено",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 200,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "name": "Омлет с творогом и овощами",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 580,
+            "protein_g": 38,
+            "fat_g": 25,
+            "carbs_g": 55
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 3,
+              "unit": "шт."
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Хлеб",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 100,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "name": "Омлет с сыром и овощами",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 600,
+            "protein_g": 32,
+            "fat_g": 28,
+            "carbs_g": 65
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 3,
+              "unit": "шт."
+            },
+            {
+              "name": "Хлеб",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Твёрдый сыр",
+              "amount": 25,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "name": "Творог с бананом и виноградом",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 520,
+            "protein_g": 35,
+            "fat_g": 18,
+            "carbs_g": 50
+          },
+          "ingredients": [
+            {
+              "name": "Творог 5%",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Виноград",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "name": "Творог с яблоком и мёдом",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 520,
+            "protein_g": 32,
+            "fat_g": 16,
+            "carbs_g": 60
+          },
+          "ingredients": [
+            {
+              "name": "Творог 5%",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Мёд",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "Геркулес с творогом и виноградом",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 540,
+            "protein_g": 30,
+            "fat_g": 18,
+            "carbs_g": 65
+          },
+          "ingredients": [
+            {
+              "name": "Геркулес",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 200,
+              "unit": "мл"
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Виноград",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "name": "Геркулес с творогом и яблоком",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 530,
+            "protein_g": 30,
+            "fat_g": 18,
+            "carbs_g": 60
+          },
+          "ingredients": [
+            {
+              "name": "Геркулес",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 200,
+              "unit": "мл"
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "name": "Омлет с индейкой",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 540,
+            "protein_g": 40,
+            "fat_g": 20,
+            "carbs_g": 40
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            },
+            {
+              "name": "Филе индейки",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Хлеб",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "name": "Омлет с курицей и сыром",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 540,
+            "protein_g": 40,
+            "fat_g": 22,
+            "carbs_g": 40
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            },
+            {
+              "name": "Куриное филе",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Твёрдый сыр",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Хлеб",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "name": "Яйца + творог + хлеб",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 530,
+            "protein_g": 40,
+            "fat_g": 18,
+            "carbs_g": 45
+          },
+          "ingredients": [
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Хлеб",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 15,
+          "name": "Гречка с яйцами и сыром",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 540,
+            "protein_g": 28,
+            "fat_g": 22,
+            "carbs_g": 60
+          },
+          "ingredients": [
+            {
+              "name": "Гречка (сухая)",
+              "amount": 55,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            },
+            {
+              "name": "Твёрдый сыр",
+              "amount": 25,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "name": "Булгур с яйцами и творогом",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 540,
+            "protein_g": 22,
+            "fat_g": 20,
+            "carbs_g": 55
+          },
+          "ingredients": [
+            {
+              "name": "Булгур (сухой)",
+              "amount": 55,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 17,
+          "name": "Картофель с яйцами и сыром",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 550,
+            "protein_g": 27,
+            "fat_g": 25,
+            "carbs_g": 55
+          },
+          "ingredients": [
+            {
+              "name": "Картофель",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 3,
+              "unit": "шт."
+            },
+            {
+              "name": "Твёрдый сыр",
+              "amount": 20,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 18,
+          "name": "Пшённая каша с яблоком",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 560,
+            "protein_g": 25,
+            "fat_g": 20,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Пшено",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            }
+          ]
+        },
+        {
+          "id": 19,
+          "name": "Кукурузная каша с бананом",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 540,
+            "protein_g": 23,
+            "fat_g": 18,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Кукурузная крупа",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Яйца",
+              "amount": 2,
+              "unit": "шт."
+            }
+          ]
+        },
+        {
+          "id": 20,
+          "name": "Рисовая каша с творогом",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 530,
+            "protein_g": 28,
+            "fat_g": 18,
+            "carbs_g": 65
+          },
+          "ingredients": [
+            {
+              "name": "Рис (сухой)",
+              "amount": 55,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 21,
+          "name": "Булгуровая каша с виноградом",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 520,
+            "protein_g": 28,
+            "fat_g": 16,
+            "carbs_g": 65
+          },
+          "ingredients": [
+            {
+              "name": "Булгур",
+              "amount": 55,
+              "unit": "г"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Виноград",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Творог 5%",
+              "amount": 80,
+              "unit": "г"
+            }
+          ]
+        }
+      ]
+    },
+    "lunches": {
+      "title": "25 вариантов обедов",
+      "source_image": "1000042592.png",
+      "stated_calorie_range": "600-700 ккал",
+      "tips": [
+        "Выбирай любой вариант из 25 обедов",
+        "При желании меняй продукты внутри групп (см. таблицу замен)",
+        "Сохраняй баланс калорий и БЖУ (~600-700 ккал)",
+        "Наслаждайся вкусной, полезной и разнообразной едой"
+      ],
+      "items": [
+        {
+          "id": 1,
+          "name": "Курица + гречка",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 700,
+            "protein_g": 53,
+            "fat_g": 20,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Гречка (сухая)",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 30,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "name": "Куриная печень + рис",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 680,
+            "protein_g": 50,
+            "fat_g": 18,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Куриная печень",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Говядина + картофель",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 45,
+            "fat_g": 18,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "name": "Говядина + фасоль + рис",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 700,
+            "protein_g": 48,
+            "fat_g": 18,
+            "carbs_g": 80
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Фасоль (готовая)",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Томатная паста",
+              "amount": 30,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "name": "Говядина + перловка",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 680,
+            "protein_g": 48,
+            "fat_g": 18,
+            "carbs_g": 78
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 160,
+              "unit": "г"
+            },
+            {
+              "name": "Перловка (сухая)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "name": "Минтай + картофель",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 45,
+            "fat_g": 15,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Минтай",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "name": "Конина + гречка",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 700,
+            "protein_g": 50,
+            "fat_g": 20,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Конина",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Гречка (сухая)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "name": "Индейка + рис",
+          "tag": "дополнительный",
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 52,
+            "fat_g": 16,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Индейка (филе)",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Овощная смесь",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "name": "Курица + картофель",
+          "tag": "дополнительный",
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 48,
+            "fat_g": 18,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "Говядина + булгур",
+          "tag": "дополнительный",
+          "nutrition": {
+            "calories_kcal": 670,
+            "protein_g": 48,
+            "fat_g": 19,
+            "carbs_g": 73
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 160,
+              "unit": "г"
+            },
+            {
+              "name": "Булгур (сухой)",
+              "amount": 65,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "name": "Индейка + гречка",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 50,
+            "fat_g": 18,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Индейка (филе)",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Гречка (сухая)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "name": "Треска + рис",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 48,
+            "fat_g": 15,
+            "carbs_g": 68
+          },
+          "ingredients": [
+            {
+              "name": "Треска",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "name": "Тунец + макароны",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 52,
+            "fat_g": 18,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Тунец (в собств. соку)",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "name": "Конина + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 48,
+            "fat_g": 18,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Конина",
+              "amount": 170,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 15,
+          "name": "Курица + чечевица",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 50,
+            "fat_g": 18,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Чечевица (сухая)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "name": "Говядина + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 670,
+            "protein_g": 48,
+            "fat_g": 18,
+            "carbs_g": 73
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 160,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Цветная капуста",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 17,
+          "name": "Индейка + перловка",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 50,
+            "fat_g": 18,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Индейка",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Перловка (сухая)",
+              "amount": 65,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 18,
+          "name": "Минтай + рис",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 610,
+            "protein_g": 45,
+            "fat_g": 15,
+            "carbs_g": 68
+          },
+          "ingredients": [
+            {
+              "name": "Минтай",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 65,
+              "unit": "г"
+            },
+            {
+              "name": "Овощная смесь",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 19,
+          "name": "Скумбрия + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 630,
+            "protein_g": 42,
+            "fat_g": 22,
+            "carbs_g": 65
+          },
+          "ingredients": [
+            {
+              "name": "Скумбрия (консервы)",
+              "amount": 90,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 20,
+          "name": "Сардины + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 40,
+            "fat_g": 20,
+            "carbs_g": 68
+          },
+          "ingredients": [
+            {
+              "name": "Сардины (консервы)",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 21,
+          "name": "Горбуша + булгур",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 610,
+            "protein_g": 42,
+            "fat_g": 18,
+            "carbs_g": 65
+          },
+          "ingredients": [
+            {
+              "name": "Горбуша (консервы)",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Булгур (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 22,
+          "name": "Курица + фасоль",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 48,
+            "fat_g": 18,
+            "carbs_g": 73
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Фасоль (готовая)",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "name": "Конина + булгур",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 48,
+            "fat_g": 18,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Конина",
+              "amount": 160,
+              "unit": "г"
+            },
+            {
+              "name": "Булгур (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Овощная смесь",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 24,
+          "name": "Треска + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 46,
+            "fat_g": 15,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Треска",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Цветная капуста",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 25,
+          "name": "Тунец + рис + горошек",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 46,
+            "fat_g": 18,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Тунец (в собств. соку)",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Зелёный горошек",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        }
+      ]
+    },
+    "dinners": {
+      "title": "25 вариантов ужинов",
+      "source_image": "1000042591.png",
+      "stated_calorie_range": "600-650 ккал",
+      "tips": [
+        "Выбирай любой ужин из 25 вариантов",
+        "При необходимости меняй продукты внутри группы (см. таблицу замен)",
+        "Сохраняй общую калорийность (~600-650 ккал) и баланс БЖУ",
+        "Готовь, сочетай, наслаждайся разнообразием"
+      ],
+      "items": [
+        {
+          "id": 1,
+          "name": "Курица + картофель",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 45,
+            "fat_g": 22,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Куриное бедро (без кожи)",
+              "amount": 220,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "name": "Индейка + макароны",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 50,
+            "fat_g": 18,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Филе индейки",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Курица + чечевица",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 60,
+            "fat_g": 22,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Куриное бедро (без кожи)",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Красная чечевица",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "name": "Курица + перловка",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 42,
+            "fat_g": 18,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 170,
+              "unit": "г"
+            },
+            {
+              "name": "Перловка (сухая)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Зелень",
+              "amount": 30,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ],
+          "source_note": "На фото в строке БЖУ есть визуальный артефакт 'Б: 20 42'"
+        },
+        {
+          "id": 5,
+          "name": "Курица + чечевица",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 630,
+            "protein_g": 42,
+            "fat_g": 16,
+            "carbs_g": 74
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Красная чечевица",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ],
+          "source_note": "На фото в строке БЖУ есть визуальный артефакт 'Б: 6.20 6.42'"
+        },
+        {
+          "id": 6,
+          "name": "Индейка + рис",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 610,
+            "protein_g": 44,
+            "fat_g": 14,
+            "carbs_g": 78
+          },
+          "ingredients": [
+            {
+              "name": "Филе индейки",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ],
+          "source_note": "На фото в строке БЖУ есть визуальный артефакт 'Б: 60 44'"
+        },
+        {
+          "id": 7,
+          "name": "Курица + фасоль",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 590,
+            "protein_g": 40,
+            "fat_g": 14,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Фасоль (готовая)",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "name": "Минтай + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 42,
+            "fat_g": 15,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Минтай",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "name": "Треска + рис",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 610,
+            "protein_g": 46,
+            "fat_g": 15,
+            "carbs_g": 68
+          },
+          "ingredients": [
+            {
+              "name": "Треска",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Овощная смесь",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Масло (не указано название)",
+              "amount": 10,
+              "unit": "г",
+              "note": "на фото строка '10 г' без подписи, вероятно масло"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "Тунец + макароны",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 45,
+            "fat_g": 12,
+            "carbs_g": 78
+          },
+          "ingredients": [
+            {
+              "name": "Тунец (в собств. соку)",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 65,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "name": "Конина + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 630,
+            "protein_g": 42,
+            "fat_g": 18,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Конина",
+              "amount": 160,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "name": "Говядина + булгур",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 42,
+            "fat_g": 20,
+            "carbs_g": 74
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Булгур (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "name": "Индейка + гречка",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 45,
+            "fat_g": 18,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Индейка",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Гречка (сухая)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "name": "Курица + булгур",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 630,
+            "protein_g": 42,
+            "fat_g": 18,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 170,
+              "unit": "г"
+            },
+            {
+              "name": "Булгур (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Овощная смесь",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 15,
+          "name": "Конина + перловка",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 650,
+            "protein_g": 44,
+            "fat_g": 16,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Конина",
+              "amount": 160,
+              "unit": "г"
+            },
+            {
+              "name": "Перловка (сухая)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 80,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "name": "Говядина + чечевица",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 660,
+            "protein_g": 42,
+            "fat_g": 16,
+            "carbs_g": 75
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Красная чечевица",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 17,
+          "name": "Курица + тыква",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 630,
+            "protein_g": 42,
+            "fat_g": 18,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Тыква",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Лук",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 18,
+          "name": "Индейка + тыква",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 48,
+            "fat_g": 20,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Индейка",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Булгур (сухой)",
+              "amount": 55,
+              "unit": "г"
+            },
+            {
+              "name": "Тыква",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 19,
+          "name": "Минтай + булгур",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 610,
+            "protein_g": 42,
+            "fat_g": 16,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Минтай",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Булгур (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 20,
+          "name": "Треска + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 630,
+            "protein_g": 46,
+            "fat_g": 14,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Треска",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 350,
+              "unit": "г"
+            },
+            {
+              "name": "Цветная капуста",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Морковь",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 21,
+          "name": "Горбуша + рис",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 610,
+            "protein_g": 42,
+            "fat_g": 16,
+            "carbs_g": 70
+          },
+          "ingredients": [
+            {
+              "name": "Горбуша (консервы)",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 22,
+          "name": "Скумбрия + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 620,
+            "protein_g": 38,
+            "fat_g": 20,
+            "carbs_g": 68
+          },
+          "ingredients": [
+            {
+              "name": "Скумбрия (консервы)",
+              "amount": 90,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "name": "Сардины + картофель",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 610,
+            "protein_g": 36,
+            "fat_g": 20,
+            "carbs_g": 66
+          },
+          "ingredients": [
+            {
+              "name": "Сардины (консервы)",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Капуста белокочанная",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Огурец",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 24,
+          "name": "Кальмар + рис",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 600,
+            "protein_g": 40,
+            "fat_g": 14,
+            "carbs_g": 72
+          },
+          "ingredients": [
+            {
+              "name": "Кальмар (в рассоле)",
+              "amount": 220,
+              "unit": "г"
+            },
+            {
+              "name": "Рис (сухой)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Брокколи",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 25,
+          "name": "Креветки + макароны",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 600,
+            "protein_g": 38,
+            "fat_g": 14,
+            "carbs_g": 74
+          },
+          "ingredients": [
+            {
+              "name": "Креветки (в рассоле)",
+              "amount": 220,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 60,
+              "unit": "г"
+            },
+            {
+              "name": "Помидор",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Перец болгарский",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        }
+      ]
+    },
+    "snacks": {
+      "title": "25 вариантов перекусов",
+      "source_image": "1000042590.png",
+      "stated_calorie_range": "250-350 ккал",
+      "tips": [
+        "Выбирай любые варианты — все взаимозаменяемы",
+        "Можно менять фрукты и семечки (см. таблицу замен)",
+        "Кофе можно добавить к любому перекусу (+70 ккал)",
+        "Сохраняй общий дневной калораж (~250-350 ккал на перекус)"
+      ],
+      "beverages_reference": [
+        {
+          "name": "Чай без сахара",
+          "calories_kcal": 0,
+          "note": "можно не учитывать"
+        },
+        {
+          "name": "Стандартный кофе",
+          "calories_kcal": 70,
+          "composition": "200 мл кофе + 50 мл молока + 10 г сахара"
+        }
+      ],
+      "items": [
+        {
+          "id": 1,
+          "name": "Творог + яблоко",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 32,
+            "fat_g": 10,
+            "carbs_g": 24
+          },
+          "ingredients": [
+            {
+              "name": "Творог 5%",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 150,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "name": "Йогурт + яблоко",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 280,
+            "protein_g": 25,
+            "fat_g": 8,
+            "carbs_g": 28
+          },
+          "ingredients": [
+            {
+              "name": "Греческий йогурт",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 180,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Кефир + банан + арахис",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 12,
+            "fat_g": 12,
+            "carbs_g": 36
+          },
+          "ingredients": [
+            {
+              "name": "Кефир 2,5%",
+              "amount": 300,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Арахис",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "name": "Кефир + апельсин + тыквенные семечки",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 12,
+            "fat_g": 12,
+            "carbs_g": 32
+          },
+          "ingredients": [
+            {
+              "name": "Кефир",
+              "amount": 300,
+              "unit": "мл"
+            },
+            {
+              "name": "Апельсин",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 15,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "name": "Кефир + творог + виноград",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 290,
+            "protein_g": 20,
+            "fat_g": 7,
+            "carbs_g": 35
+          },
+          "ingredients": [
+            {
+              "name": "Кефир",
+              "amount": 260,
+              "unit": "мл"
+            },
+            {
+              "name": "Творог",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Виноград",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Мёд",
+              "amount": 5,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "name": "Кефир + апельсин + семечки",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 11,
+            "fat_g": 13,
+            "carbs_g": 31
+          },
+          "ingredients": [
+            {
+              "name": "Кефир",
+              "amount": 300,
+              "unit": "мл"
+            },
+            {
+              "name": "Апельсин",
+              "amount": 220,
+              "unit": "г",
+              "note": "на фото написано '200 г' и '220 г'"
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 15,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "name": "Творог + банан + виноград",
+          "tag": "базовый",
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 24,
+            "fat_g": 8,
+            "carbs_g": 36
+          },
+          "ingredients": [
+            {
+              "name": "Творог",
+              "amount": null,
+              "unit": "г",
+              "note": "граммовка не указана на карточке"
+            },
+            {
+              "name": "Банан",
+              "amount": null,
+              "unit": "г",
+              "note": "граммовка не указана на карточке"
+            },
+            {
+              "name": "Виноград",
+              "amount": 100,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "name": "Творог + банан",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 24,
+            "fat_g": 9,
+            "carbs_g": 38
+          },
+          "ingredients": [
+            {
+              "name": "Творог",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Банан",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "name": "Творог + виноград",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 23,
+            "fat_g": 9,
+            "carbs_g": 40
+          },
+          "ingredients": [
+            {
+              "name": "Творог",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Виноград",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "Творог + апельсин",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 32,
+            "fat_g": 10,
+            "carbs_g": 28
+          },
+          "ingredients": [
+            {
+              "name": "Творог",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Апельсин",
+              "amount": 200,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "name": "Йогурт + банан + семечки",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 320,
+            "protein_g": 23,
+            "fat_g": 11,
+            "carbs_g": 36
+          },
+          "ingredients": [
+            {
+              "name": "Греческий йогурт",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "name": "Йогурт + виноград",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 320,
+            "protein_g": 24,
+            "fat_g": 10,
+            "carbs_g": 40
+          },
+          "ingredients": [
+            {
+              "name": "Греческий йогурт",
+              "amount": 250,
+              "unit": "г",
+              "note": "плохо читается на фото, аналогично №11"
+            },
+            {
+              "name": "Виноград",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "name": "Ряженка + банан",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 10,
+            "fat_g": 10,
+            "carbs_g": 42
+          },
+          "ingredients": [
+            {
+              "name": "Ряженка",
+              "amount": 300,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "name": "Ряженка + яблоко + семечки",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 10,
+            "fat_g": 19,
+            "carbs_g": 42
+          },
+          "ingredients": [
+            {
+              "name": "Ряженка",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 180,
+              "unit": "г"
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 15,
+          "name": "Кефир + банан",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 14,
+            "fat_g": 10,
+            "carbs_g": 42
+          },
+          "ingredients": [
+            {
+              "name": "Кефир",
+              "amount": 400,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "name": "Кефир + виноград + семечки",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 11,
+            "fat_g": 13,
+            "carbs_g": 36
+          },
+          "ingredients": [
+            {
+              "name": "Кефир",
+              "amount": 300,
+              "unit": "мл"
+            },
+            {
+              "name": "Виноград",
+              "amount": 130,
+              "unit": "г"
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 15,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 17,
+          "name": "Йогурт + яблоко + мёд",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 23,
+            "fat_g": 8,
+            "carbs_g": 38
+          },
+          "ingredients": [
+            {
+              "name": "Греческий йогурт",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Яблоко",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Мёд",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 18,
+          "name": "Йогурт + апельсин + семечки",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 20,
+            "fat_g": 10,
+            "carbs_g": 34
+          },
+          "ingredients": [
+            {
+              "name": "Греческий йогурт",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Апельсин",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 19,
+          "name": "Творог + яблоко + мёд",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 310,
+            "protein_g": 24,
+            "fat_g": 8,
+            "carbs_g": 40
+          },
+          "ingredients": [
+            {
+              "name": "Творог",
+              "amount": null,
+              "unit": "г",
+              "note": "граммовка не указана"
+            },
+            {
+              "name": "Яблоко",
+              "amount": null,
+              "unit": "г",
+              "note": "граммовка не указана"
+            },
+            {
+              "name": "Мёд",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 20,
+          "name": "Творог + виноград + мёд",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 23,
+            "fat_g": 8,
+            "carbs_g": 38
+          },
+          "ingredients": [
+            {
+              "name": "Творог",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Виноград",
+              "amount": 120,
+              "unit": "г"
+            },
+            {
+              "name": "Мёд",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 21,
+          "name": "Молочный коктейль (без сахара)",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 320,
+            "protein_g": 24,
+            "fat_g": 8,
+            "carbs_g": 40
+          },
+          "ingredients": [
+            {
+              "name": "Безлактозное молоко",
+              "amount": 250,
+              "unit": "мл"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Творог",
+              "amount": 100,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 22,
+          "name": "Творог + груша",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 23,
+            "fat_g": 9,
+            "carbs_g": 37
+          },
+          "ingredients": [
+            {
+              "name": "Творог",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Груша",
+              "amount": 170,
+              "unit": "г"
+            },
+            {
+              "name": "Тыквенные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "name": "Творог + мандарин + семечки",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 23,
+            "fat_g": 9,
+            "carbs_g": 36
+          },
+          "ingredients": [
+            {
+              "name": "Творог",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Мандарины",
+              "amount": 200,
+              "unit": "г"
+            },
+            {
+              "name": "Подсолнечные семечки",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 24,
+          "name": "Йогурт + банан + мёд",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 300,
+            "protein_g": 23,
+            "fat_g": 8,
+            "carbs_g": 38
+          },
+          "ingredients": [
+            {
+              "name": "Греческий йогурт",
+              "amount": 250,
+              "unit": "г"
+            },
+            {
+              "name": "Банан",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Мёд",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        },
+        {
+          "id": 25,
+          "name": "Кофе с молоком и сахаром",
+          "tag": null,
+          "nutrition": {
+            "calories_kcal": 70,
+            "protein_g": 2,
+            "fat_g": 2,
+            "carbs_g": 10
+          },
+          "ingredients": [
+            {
+              "name": "Чёрный кофе",
+              "amount": 200,
+              "unit": "мл"
+            },
+            {
+              "name": "Безлактозное молоко",
+              "amount": 50,
+              "unit": "мл"
+            },
+            {
+              "name": "Сахар",
+              "amount": 10,
+              "unit": "г"
+            }
+          ]
+        }
+      ]
+    },
+    "airfryer_dishes": {
+      "title": "15 простых блюд для аэрогриля",
+      "source_image": "1000042589.png",
+      "cooking_steps": [
+        "Нарежь ингредиенты.",
+        "Смешай с соусом, специями и маслом.",
+        "Выложи в форму или корзину аэрогриля.",
+        "Готовь при 180-200 °C (15-30 минут, в зависимости от блюда).",
+        "При желании посыпь сыром в конце и готовь ещё 3-5 минут."
+      ],
+      "recommended_sauces": [
+        "Сметанный",
+        "Чесночный",
+        "Сырный",
+        "Томатный",
+        "Барбекю",
+        "Любой другой по вкусу"
+      ],
+      "example_day_with_airfryer_dish": {
+        "main_dish": "1600-1800 ккал",
+        "fruits": "1-2 порции (150-250 ккал)",
+        "coffee_with_milk_and_sugar": "1-2 чашки (70-140 ккал)",
+        "total_kcal": "1900-2200 ккал"
+      },
+      "items": [
+        {
+          "id": 1,
+          "name": "Картошка с курицей и сыром",
+          "nutrition": {
+            "calories_kcal": 1750,
+            "protein_g": 110,
+            "fat_g": 85,
+            "carbs_g": 135
+          },
+          "ingredients": [
+            {
+              "name": "Куриное бедро",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "name": "Картошка с индейкой под сыром",
+          "nutrition": {
+            "calories_kcal": 1650,
+            "protein_g": 115,
+            "fat_g": 80,
+            "carbs_g": 130
+          },
+          "ingredients": [
+            {
+              "name": "Филе индейки",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Картошка с говядиной и сыром",
+          "nutrition": {
+            "calories_kcal": 1800,
+            "protein_g": 120,
+            "fat_g": 90,
+            "carbs_g": 140
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "name": "Картошка с кониной под сыром",
+          "nutrition": {
+            "calories_kcal": 1750,
+            "protein_g": 125,
+            "fat_g": 85,
+            "carbs_g": 135
+          },
+          "ingredients": [
+            {
+              "name": "Конина",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "name": "Курица в сметанном соусе с картошкой",
+          "nutrition": {
+            "calories_kcal": 1650,
+            "protein_g": 105,
+            "fat_g": 80,
+            "carbs_g": 135
+          },
+          "ingredients": [
+            {
+              "name": "Куриное бедро",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 50,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "name": "Индейка в сырно-сметанном соусе с картошкой",
+          "nutrition": {
+            "calories_kcal": 1650,
+            "protein_g": 115,
+            "fat_g": 88,
+            "carbs_g": 130
+          },
+          "ingredients": [
+            {
+              "name": "Филе индейки",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "name": "Говядина с картошкой под сырной корочкой",
+          "nutrition": {
+            "calories_kcal": 1800,
+            "protein_g": 120,
+            "fat_g": 90,
+            "carbs_g": 140
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "name": "Конина с картошкой в сметанном соусе",
+          "nutrition": {
+            "calories_kcal": 1700,
+            "protein_g": 120,
+            "fat_g": 85,
+            "carbs_g": 145
+          },
+          "ingredients": [
+            {
+              "name": "Конина",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 70,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "name": "Макароны с курицей и сыром",
+          "nutrition": {
+            "calories_kcal": 1650,
+            "protein_g": 110,
+            "fat_g": 75,
+            "carbs_g": 145
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "Макароны с индейкой под сыром",
+          "nutrition": {
+            "calories_kcal": 1600,
+            "protein_g": 115,
+            "fat_g": 70,
+            "carbs_g": 145
+          },
+          "ingredients": [
+            {
+              "name": "Филе индейки",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "name": "Макароны с говядиной и сыром",
+          "nutrition": {
+            "calories_kcal": 1700,
+            "protein_g": 120,
+            "fat_g": 80,
+            "carbs_g": 145
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "name": "Макароны с кониной под сыром",
+          "nutrition": {
+            "calories_kcal": 1700,
+            "protein_g": 125,
+            "fat_g": 75,
+            "carbs_g": 145
+          },
+          "ingredients": [
+            {
+              "name": "Конина",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Макароны (сухие)",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 10,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "name": "Макароны с сыром и сметаной (классика)",
+          "nutrition": {
+            "calories_kcal": 1450,
+            "protein_g": 55,
+            "fat_g": 75,
+            "carbs_g": 150
+          },
+          "ingredients": [
+            {
+              "name": "Макароны (сухие)",
+              "amount": 300,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "name": "Картофельная запеканка с курицей",
+          "nutrition": {
+            "calories_kcal": 1700,
+            "protein_g": 110,
+            "fat_g": 80,
+            "carbs_g": 135
+          },
+          "ingredients": [
+            {
+              "name": "Куриное филе",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        },
+        {
+          "id": 15,
+          "name": "Картофельная запеканка с говядиной",
+          "nutrition": {
+            "calories_kcal": 1750,
+            "protein_g": 120,
+            "fat_g": 85,
+            "carbs_g": 135
+          },
+          "ingredients": [
+            {
+              "name": "Говядина",
+              "amount": 400,
+              "unit": "г"
+            },
+            {
+              "name": "Картофель",
+              "amount": 700,
+              "unit": "г"
+            },
+            {
+              "name": "Сыр",
+              "amount": 100,
+              "unit": "г"
+            },
+            {
+              "name": "Сметана",
+              "amount": 150,
+              "unit": "г"
+            },
+            {
+              "name": "Масло",
+              "amount": 15,
+              "unit": "г"
+            },
+            {
+              "name": "Специи, соль",
+              "amount": "по вкусу"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "sauces": {
+    "title": "Соусы для вкусных блюд",
+    "source_image": "1000042588.png",
+    "usage_tips": [
+      "Добавляй к основному блюду (аэрогриль, сковорода, кастрюля).",
+      "Контролируй порцию (обычно 20-50 г на приём пищи).",
+      "Комбинируй несколько соусов.",
+      "Меняй специи и создавай свои версии.",
+      "Используй как маринад перед приготовлением."
+    ],
+    "calorie_tiers": {
+      "low": {
+        "range": "до 70 ккал / 100 г",
+        "examples": [
+          "томатный",
+          "соевый",
+          "острый"
+        ]
+      },
+      "medium": {
+        "range": "70-150 ккал / 100 г",
+        "examples": [
+          "йогуртовый",
+          "томатно-сметанный",
+          "горчичный",
+          "кетчуп"
+        ]
+      },
+      "high": {
+        "range": "от 160 ккал / 100 г",
+        "examples": [
+          "сметанный",
+          "сырный",
+          "майонезный",
+          "песто"
+        ]
+      }
+    },
+    "general_pairings": [
+      "Курица",
+      "Индейка",
+      "Говядина",
+      "Конина",
+      "Картошка",
+      "Макароны",
+      "Сыр",
+      "Любое мясо"
+    ],
+    "items": [
+      {
+        "id": 1,
+        "name": "Томатный классический",
+        "kcal_per_100g": 40,
+        "calorie_tier": "low",
+        "best_with": [
+          "курица",
+          "мясо",
+          "картошка",
+          "макароны"
+        ],
+        "ingredients": [
+          {
+            "name": "Томатная паста",
+            "amount": 30,
+            "unit": "г"
+          },
+          {
+            "name": "Вода",
+            "amount": 100,
+            "unit": "мл"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Специи (орегано, базилик, соль)",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "name": "Сметанный",
+        "kcal_per_100g": 160,
+        "calorie_tier": "high",
+        "best_with": [
+          "курица",
+          "индейка",
+          "картошка",
+          "мясо"
+        ],
+        "ingredients": [
+          {
+            "name": "Сметана 15%",
+            "amount": 100,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Соль, перец",
+            "amount": "по вкусу"
+          },
+          {
+            "name": "Укроп",
+            "amount": "по желанию"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "name": "Чесночный",
+        "kcal_per_100g": 140,
+        "calorie_tier": "medium",
+        "best_with": [
+          "мясо",
+          "картошка",
+          "курица",
+          "макароны"
+        ],
+        "ingredients": [
+          {
+            "name": "Сметана",
+            "amount": 100,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 10,
+            "unit": "г"
+          },
+          {
+            "name": "Соль, перец",
+            "amount": "по вкусу"
+          },
+          {
+            "name": "Зелень",
+            "amount": "по желанию"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "name": "Сырный",
+        "kcal_per_100g": 220,
+        "calorie_tier": "high",
+        "best_with": [
+          "картошка",
+          "макароны",
+          "курица",
+          "говядина"
+        ],
+        "ingredients": [
+          {
+            "name": "Сыр",
+            "amount": 50,
+            "unit": "г"
+          },
+          {
+            "name": "Молоко (безлактозное)",
+            "amount": 50,
+            "unit": "мл"
+          },
+          {
+            "name": "Сметана",
+            "amount": 50,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок, специи",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "Барбекю",
+        "kcal_per_100g": 120,
+        "calorie_tier": "medium",
+        "best_with": [
+          "курица",
+          "мясо",
+          "картошка",
+          "крылышки"
+        ],
+        "ingredients": [
+          {
+            "name": "Кетчуп",
+            "amount": 60,
+            "unit": "г"
+          },
+          {
+            "name": "Соевый соус",
+            "amount": 20,
+            "unit": "г"
+          },
+          {
+            "name": "Мёд",
+            "amount": 10,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок, паприка, дымный вкус",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "name": "Кетчуп домашний",
+        "kcal_per_100g": 90,
+        "calorie_tier": "medium",
+        "best_with": [
+          "картошка",
+          "мясо",
+          "макароны",
+          "курица"
+        ],
+        "ingredients": [
+          {
+            "name": "Томатная паста",
+            "amount": 50,
+            "unit": "г"
+          },
+          {
+            "name": "Вода",
+            "amount": 100,
+            "unit": "мл"
+          },
+          {
+            "name": "Мёд",
+            "amount": 10,
+            "unit": "г"
+          },
+          {
+            "name": "Уксус",
+            "amount": 5,
+            "unit": "мл"
+          },
+          {
+            "name": "Специи",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "name": "Горчичный",
+        "kcal_per_100g": 120,
+        "calorie_tier": "medium",
+        "best_with": [
+          "курица",
+          "говядина",
+          "конина",
+          "картошка"
+        ],
+        "ingredients": [
+          {
+            "name": "Горчица",
+            "amount": 30,
+            "unit": "г"
+          },
+          {
+            "name": "Сметана",
+            "amount": 70,
+            "unit": "г"
+          },
+          {
+            "name": "Мёд",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Соль, перец",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "name": "Соевый",
+        "kcal_per_100g": 50,
+        "calorie_tier": "low",
+        "best_with": [
+          "мясо",
+          "индейка",
+          "курица",
+          "макароны"
+        ],
+        "ingredients": [
+          {
+            "name": "Соевый соус",
+            "amount": 100,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Имбирь",
+            "amount": "по желанию"
+          },
+          {
+            "name": "Специи",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "name": "Острый",
+        "kcal_per_100g": 70,
+        "calorie_tier": "low",
+        "best_with": [
+          "мясо",
+          "курица",
+          "картошка",
+          "макароны"
+        ],
+        "ingredients": [
+          {
+            "name": "Томатная паста",
+            "amount": 50,
+            "unit": "г"
+          },
+          {
+            "name": "Чили",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Специи (паприка, перец)",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "name": "Терияки (похожий)",
+        "kcal_per_100g": 120,
+        "calorie_tier": "medium",
+        "best_with": [
+          "курица",
+          "индейка",
+          "мясо",
+          "макароны"
+        ],
+        "ingredients": [
+          {
+            "name": "Соевый соус",
+            "amount": 50,
+            "unit": "г"
+          },
+          {
+            "name": "Мёд",
+            "amount": 15,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Имбирь, специи",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "name": "Йогуртовый",
+        "kcal_per_100g": 80,
+        "calorie_tier": "medium",
+        "best_with": [
+          "курица",
+          "индейка",
+          "картошка",
+          "макароны"
+        ],
+        "ingredients": [
+          {
+            "name": "Греческий йогурт",
+            "amount": 100,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Зелень, специи",
+            "amount": "по вкусу"
+          },
+          {
+            "name": "Соль, перец",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "Майонезный (лёгкий)",
+        "kcal_per_100g": 220,
+        "calorie_tier": "high",
+        "best_with": [
+          "мясо",
+          "картошка",
+          "макароны",
+          "курица"
+        ],
+        "ingredients": [
+          {
+            "name": "Майонез",
+            "amount": 30,
+            "unit": "г"
+          },
+          {
+            "name": "Греческий йогурт",
+            "amount": 70,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок, специи",
+            "amount": "по вкусу"
+          },
+          {
+            "name": "Соль, перец",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 13,
+        "name": "Грибной",
+        "kcal_per_100g": 110,
+        "calorie_tier": "medium",
+        "best_with": [
+          "мясо",
+          "говядина",
+          "индейка",
+          "макароны"
+        ],
+        "ingredients": [
+          {
+            "name": "Сметана",
+            "amount": 100,
+            "unit": "г"
+          },
+          {
+            "name": "Грибы",
+            "amount": 80,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 5,
+            "unit": "г"
+          },
+          {
+            "name": "Специи",
+            "amount": "по вкусу"
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "name": "Песто (упрощённый)",
+        "kcal_per_100g": 320,
+        "calorie_tier": "high",
+        "best_with": [
+          "макароны",
+          "курица",
+          "картошка"
+        ],
+        "ingredients": [
+          {
+            "name": "Базилик",
+            "amount": 20,
+            "unit": "г"
+          },
+          {
+            "name": "Оливковое масло",
+            "amount": 30,
+            "unit": "г"
+          },
+          {
+            "name": "Сыр",
+            "amount": 30,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок",
+            "amount": 5,
+            "unit": "г"
+          }
+        ]
+      },
+      {
+        "id": 15,
+        "name": "Томатно-сметанный",
+        "kcal_per_100g": 100,
+        "calorie_tier": "medium",
+        "best_with": [
+          "курица",
+          "мясо",
+          "картошка",
+          "макароны"
+        ],
+        "ingredients": [
+          {
+            "name": "Томатная паста",
+            "amount": 30,
+            "unit": "г"
+          },
+          {
+            "name": "Сметана",
+            "amount": 70,
+            "unit": "г"
+          },
+          {
+            "name": "Чеснок, специи",
+            "amount": "по вкусу"
+          },
+          {
+            "name": "Соль, перец",
+            "amount": "по вкусу"
+          }
+        ]
+      }
+    ]
+  },
+  "product_substitutions": {
+    "title": "Система взаимозаменяемых продуктов",
+    "source_image": "1000042594.png",
+    "principles": [
+      "Одна порция = одинаковая калорийность внутри группы",
+      "Меняй продукты по наличию и по вкусу",
+      "Сохраняй баланс калорий, белков, жиров и углеводов"
+    ],
+    "how_to_use": [
+      "Выбирай нужное количество порций из каждой группы.",
+      "Меняй продукты внутри группы по таблице.",
+      "Сохраняй общий калораж и баланс БЖУ.",
+      "Составляй свои блюда и варьируй рацион."
+    ],
+    "categories": [
+      {
+        "id": 1,
+        "name": "Фрукты",
+        "kcal_per_portion": 100,
+        "items": [
+          {
+            "name": "Яблоко",
+            "portion": "190-200 г"
+          },
+          {
+            "name": "Апельсин",
+            "portion": "200-220 г"
+          },
+          {
+            "name": "Мандарин",
+            "portion": "180-200 г"
+          },
+          {
+            "name": "Груша",
+            "portion": "160-170 г"
+          },
+          {
+            "name": "Банан",
+            "portion": "110-120 г"
+          },
+          {
+            "name": "Виноград",
+            "portion": "160-170 г"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "name": "Овощи",
+        "kcal_per_portion": 50,
+        "subgroups": {
+          "low_calorie_1_to_1": [
+            {
+              "name": "Огурец",
+              "portion": "300 г"
+            },
+            {
+              "name": "Помидор",
+              "portion": "250 г"
+            },
+            {
+              "name": "Капуста",
+              "portion": "250 г"
+            },
+            {
+              "name": "Брокколи",
+              "portion": "180 г"
+            },
+            {
+              "name": "Цветная капуста",
+              "portion": "200 г"
+            },
+            {
+              "name": "Болгарский перец",
+              "portion": "200 г"
+            },
+            {
+              "name": "Стручковая фасоль",
+              "portion": "150-170 г"
+            }
+          ],
+          "higher_calorie_count_separately": [
+            {
+              "name": "Морковь",
+              "portion": "100 г"
+            },
+            {
+              "name": "Свёкла",
+              "portion": "100 г"
+            },
+            {
+              "name": "Тыква",
+              "portion": "250-300 г"
+            },
+            {
+              "name": "Зелёный горошек",
+              "portion": "80-100 г"
+            },
+            {
+              "name": "Кукуруза",
+              "portion": "80-90 г"
+            }
+          ]
+        }
+      },
+      {
+        "id": 3,
+        "name": "Мясо и птица",
+        "kcal_per_portion": 200,
+        "items": [
+          {
+            "name": "Куриное филе",
+            "portion": "105-110 г"
+          },
+          {
+            "name": "Индейка (филе)",
+            "portion": "105-110 г"
+          },
+          {
+            "name": "Говядина",
+            "portion": "100-110 г"
+          },
+          {
+            "name": "Конина",
+            "portion": "110-120 г"
+          },
+          {
+            "name": "Куриное бедро (без кожи)",
+            "portion": "120-130 г"
+          },
+          {
+            "name": "Куриная печень",
+            "portion": "130-140 г"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "name": "Белая рыба и морепродукты",
+        "kcal_per_portion": 200,
+        "items": [
+          {
+            "name": "Минтай",
+            "portion": "200-220 г"
+          },
+          {
+            "name": "Треска",
+            "portion": "200-220 г"
+          },
+          {
+            "name": "Кальмар (в рассоле)",
+            "portion": "200-230 г"
+          },
+          {
+            "name": "Креветки (в рассоле)",
+            "portion": "200-250 г"
+          },
+          {
+            "name": "Тунец (в собственном соку)",
+            "portion": "180-200 г"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "Жирная рыба",
+        "kcal_per_portion": 200,
+        "items": [
+          {
+            "name": "Скумбрия (консервы)",
+            "portion": "70-90 г"
+          },
+          {
+            "name": "Сельдь (консервы)",
+            "portion": "70-90 г"
+          },
+          {
+            "name": "Сардины (консервы)",
+            "portion": "80-100 г"
+          },
+          {
+            "name": "Горбуша (консервы)",
+            "portion": "120-150 г"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "name": "Крупы (вес сухого продукта)",
+        "kcal_per_portion": 200,
+        "items": [
+          {
+            "name": "Геркулес",
+            "portion": "55-60 г"
+          },
+          {
+            "name": "Гречка",
+            "portion": "55-60 г"
+          },
+          {
+            "name": "Рис",
+            "portion": "55-60 г"
+          },
+          {
+            "name": "Булгур",
+            "portion": "55-60 г"
+          },
+          {
+            "name": "Перловка",
+            "portion": "55-60 г"
+          },
+          {
+            "name": "Пшено",
+            "portion": "55-60 г"
+          },
+          {
+            "name": "Кукурузная крупа",
+            "portion": "55-60 г"
+          },
+          {
+            "name": "Макароны",
+            "portion": "55-60 г"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "name": "Картофель и готовые гарниры",
+        "kcal_per_portion": 200,
+        "items": [
+          {
+            "name": "Картофель",
+            "portion": "350-380 г"
+          },
+          {
+            "name": "Фасоль (готовая)",
+            "portion": "150-170 г"
+          },
+          {
+            "name": "Зелёный горошек (замороженный)",
+            "portion": "180-200 г"
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "name": "Бобовые",
+        "kcal_per_portion": 200,
+        "items": [
+          {
+            "name": "Красная чечевица (сухая)",
+            "portion": "55-60 г"
+          },
+          {
+            "name": "Фасоль (готовая)",
+            "portion": "150-170 г"
+          },
+          {
+            "name": "Горох (готовый)",
+            "portion": "150-170 г"
+          },
+          {
+            "name": "Горох (замороженный)",
+            "portion": "180-200 г"
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "name": "Кисломолочные продукты",
+        "kcal_per_portion": 150,
+        "items": [
+          {
+            "name": "Творог 5%",
+            "portion": "120-130 г"
+          },
+          {
+            "name": "Греческий йогурт",
+            "portion": "180-220 г"
+          },
+          {
+            "name": "Кефир 2,5%",
+            "portion": "350-400 мл"
+          },
+          {
+            "name": "Ряженка 2,5%",
+            "portion": "300-350 мл"
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "name": "Молоко",
+        "kcal_per_portion": 100,
+        "items": [
+          {
+            "name": "Безлактозное молоко 2,5%",
+            "portion": "200-220 мл"
+          },
+          {
+            "name": "Обычное молоко 2,5%",
+            "portion": "200-220 мл"
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "name": "Сыр",
+        "kcal_per_portion": 100,
+        "items": [
+          {
+            "name": "Твёрдый сыр",
+            "portion": "25-30 г"
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "Семечки и орехи",
+        "kcal_per_portion": 100,
+        "items": [
+          {
+            "name": "Подсолнечные семечки",
+            "portion": "18-20 г"
+          },
+          {
+            "name": "Тыквенные семечки",
+            "portion": "17-18 г"
+          },
+          {
+            "name": "Арахис",
+            "portion": "17-18 г"
+          },
+          {
+            "name": "Грецкие орехи",
+            "portion": "15-16 г"
+          }
+        ]
+      },
+      {
+        "id": 13,
+        "name": "Масла и жиры",
+        "kcal_per_portion": 90,
+        "items": [
+          {
+            "name": "Подсолнечное масло",
+            "portion": "10 г"
+          },
+          {
+            "name": "Оливковое масло",
+            "portion": "10 г"
+          },
+          {
+            "name": "Сливочное масло",
+            "portion": "12-13 г"
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "name": "Сладкие добавки",
+        "kcal_per_portion": "30-50",
+        "items": [
+          {
+            "name": "Мёд",
+            "portion": "10-12 г"
+          },
+          {
+            "name": "Сахар",
+            "portion": "10-12 г"
+          },
+          {
+            "name": "Варенье",
+            "portion": "15-20 г"
+          }
+        ]
+      }
+    ],
+    "frozen_mixes": [
+      {
+        "name": "Мексиканская",
+        "composition": "кукуруза, горошек, морковь, фасоль"
+      },
+      {
+        "name": "Смесь с брокколи",
+        "composition": "брокколи, цветная капуста, морковь"
+      },
+      {
+        "name": "Гавайская",
+        "composition": "рис, кукуруза, горошек, перец"
+      },
+      {
+        "name": "Лечо",
+        "composition": "перец, помидор, лук"
+      }
+    ]
+  },
+  "summary_stats": {
+    "weekly_days_count": 7,
+    "weekly_meals_count": 28,
+    "breakfast_variants_count": 21,
+    "lunch_variants_count": 25,
+    "dinner_variants_count": 25,
+    "snack_variants_count": 25,
+    "airfryer_dishes_count": 15,
+    "sauces_count": 15,
+    "substitution_categories_count": 14,
+    "frozen_mixes_count": 4,
+    "total_recipes_and_variants": 154
+  }
+}

@@ -13,6 +13,17 @@ import { Sheet } from "./Sheet";
 type SheetState = { kind: "new" } | { kind: "edit"; dish: Dish } | { kind: "product"; food: JournalFood } | null;
 type View = "dishes" | "products";
 
+const SECTION_TITLES: Record<string, string> = {
+  user: "Мои блюда",
+  breakfasts: "Завтраки",
+  lunches: "Обеды",
+  dinners: "Ужины",
+  snacks: "Перекусы",
+  airfryer_dishes: "Аэрогриль",
+  weekly: "Неделя",
+  sauces: "Соусы",
+};
+
 /** MenuTab — вкладка меню: блюда для быстрого добавления и отдельный экран продуктов. */
 export function MenuTab({ date, toast, deferDelete, active }: Shared & { active: boolean }) {
   const [view, setView] = useState<View>("dishes");
@@ -68,8 +79,12 @@ export function MenuTab({ date, toast, deferDelete, active }: Shared & { active:
     }
   }
 
-  /** addFood — добавляет продукт из журнала как новую запись выбранного дня. */
+  /** addFood — добавляет продукт как новую запись выбранного дня. Без калорий в файле сначала открывает карточку. */
   async function addFood(food: JournalFood) {
+    if (food.calories_known === false) {
+      setSheet({ kind: "product", food });
+      return;
+    }
     try {
       await api.createEntry(entryFromFood(food, date));
       toast(`«${food.name}» добавлено в журнал`);
@@ -118,7 +133,7 @@ export function MenuTab({ date, toast, deferDelete, active }: Shared & { active:
             <FoodCard
               key={food.key}
               food={food}
-              note={`${food.uses > 1 ? `×${food.uses} · ` : ""}последний раз ${dayMonth(food.last_date)}`}
+              note={food.last_date ? `${food.uses > 1 ? `×${food.uses} · ` : ""}последний раз ${dayMonth(food.last_date)}` : food.calories_known === false ? "порция из плана, калории уточните" : "из плана"}
               onOpen={() => setSheet({ kind: "product", food })}
               onAdd={() => void addFood(food)}
             />
@@ -154,22 +169,30 @@ export function MenuTab({ date, toast, deferDelete, active }: Shared & { active:
         </button>
       </div>
 
-      <div className="group-title">Блюда</div>
-      <div className="card-list">
-        {dishes !== null && shown.length === 0 && (
-          <div className="item-card">
-            <div className="item-meta">В меню пока пусто — добавьте блюдо или сохраните его из карточки продукта.</div>
+      {dishes !== null && shown.length === 0 && (
+        <div className="item-card">
+          <div className="item-meta">В меню пока пусто — добавьте блюдо или сохраните его из карточки продукта.</div>
+        </div>
+      )}
+      {Object.entries(SECTION_TITLES).map(([section, title]) => {
+        const group = shown.filter((dish) => (dish.section ?? "user") === section);
+        if (group.length === 0) return null;
+        return (
+          <div key={section}>
+            <div className="group-title">{title}</div>
+            <div className="card-list">
+              {group.map((dish) => (
+                <FoodCard
+                  key={dish.id}
+                  food={dish}
+                  onOpen={() => setSheet({ kind: "edit", dish })}
+                  onAdd={() => void apply(dish)}
+                />
+              ))}
+            </div>
           </div>
-        )}
-        {shown.map((dish) => (
-          <FoodCard
-            key={dish.id}
-            food={dish}
-            onOpen={() => setSheet({ kind: "edit", dish })}
-            onAdd={() => void apply(dish)}
-          />
-        ))}
-      </div>
+        );
+      })}
 
       {sheet?.kind === "new" && (
         <Sheet title="Новое блюдо" onClose={() => setSheet(null)}>
@@ -192,7 +215,7 @@ export function MenuTab({ date, toast, deferDelete, active }: Shared & { active:
   );
 }
 
-type FoodCardProps = { food: DishDraft; note?: string; onOpen: () => void; onAdd: () => void };
+type FoodCardProps = { food: DishDraft & { calories_known?: boolean }; note?: string; onOpen: () => void; onAdd: () => void };
 
 /** FoodCard — строка блюда или продукта: тап открывает карточку, плюс сразу добавляет в журнал. */
 function FoodCard({ food, note, onOpen, onAdd }: FoodCardProps) {
@@ -204,7 +227,11 @@ function FoodCard({ food, note, onOpen, onAdd }: FoodCardProps) {
           <div className="item-name">{food.name}</div>
           <div className="item-meta">
             {food.amount_text ? `${food.amount_text} • ` : ""}
-            {ru(food.calories)} HP • Б {ru(food.protein, 1)} · Ж {ru(food.fat, 1)} · У {ru(food.carbs, 1)} · Кл {ru(food.fiber, 1)}
+            {"calories_known" in food && food.calories_known === false
+              ? "калории не указаны"
+              : food.protein || food.fat || food.carbs || food.fiber
+                ? `${ru(food.calories)} HP • Б ${ru(food.protein, 1)} · Ж ${ru(food.fat, 1)} · У ${ru(food.carbs, 1)} · Кл ${ru(food.fiber, 1)}`
+                : `${ru(food.calories)} HP`}
           </div>
           {note && <div className="item-meta subtle">{note}</div>}
         </div>
