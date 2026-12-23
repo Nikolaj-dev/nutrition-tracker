@@ -19,6 +19,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Добавляет серверный переключатель режима прокси."""
     op.create_table(
         "app_options",
         sa.Column("key", sa.String(64), primary_key=True),
@@ -28,4 +29,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Удаляет таблицу серверных переключателей."""
     op.drop_table("app_options")

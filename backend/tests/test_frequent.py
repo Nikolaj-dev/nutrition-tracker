@@ -1,3 +1,5 @@
+"""Проверки частых продуктов из журнала."""
+
 from datetime import date
 from types import SimpleNamespace
 
@@ -5,6 +7,7 @@ from app.services.frequent import frequent_foods
 
 
 def entry(name, amount, day, calories, entry_type="food"):
+    """Запись журнала для проверки частых продуктов."""
     return SimpleNamespace(
         item_name=name,
         amount_text=amount,
@@ -21,6 +24,7 @@ def entry(name, amount, day, calories, entry_type="food"):
 
 
 def test_one_card_per_product_with_the_latest_portion():
+    """Один продукт даёт одну карточку с последней порцией."""
     newest_first = [
         entry("Кофе с молоком", "100 мл, 2 сахара", "2026-12-20", 95, "drink"),
         entry("Гречка", "1 тарелка", "2026-12-19", 300),
@@ -39,6 +43,7 @@ def test_one_card_per_product_with_the_latest_portion():
 
 
 def test_skips_saved_presets_and_respects_limit():
+    """Уже сохранённые пресеты не повторяются, и список не длиннее лимита."""
     newest_first = [entry("Гречка", "1 тарелка", "2026-12-20", 300), entry("Омлет", "", "2026-12-19", 250), entry("Суп", "", "2026-12-18", 200)]
     saved = [SimpleNamespace(name="гречка", amount_text="2 тарелки")]
 

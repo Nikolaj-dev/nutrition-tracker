@@ -17,10 +17,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Сбрасывает автоматические иконки, чтобы подобрать картинки заново."""
     op.execute("UPDATE products SET image = NULL, image_type = '', image_source = '', image_checked_at = NULL WHERE image_source = 'icon'")
 
 
 def downgrade() -> None:
+    """Снова сбрасывает автоматические картинки."""
     op.execute(
         "UPDATE products SET image = NULL, image_type = '', image_source = '', image_ref = '', image_checked_at = NULL "
         "WHERE image_source = 'web'"

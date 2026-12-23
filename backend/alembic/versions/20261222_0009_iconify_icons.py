@@ -17,6 +17,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Переводит картинки продуктов на набор Iconify и сбрасывает старые."""
     op.execute(
         "UPDATE products SET image = NULL, image_type = '', image_source = '', image_ref = '', image_checked_at = NULL "
         "WHERE image_source IN ('icon', 'web') OR (image_source = '' AND image_ref <> '' AND image_ref NOT LIKE 'noto:%')"
@@ -24,6 +25,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Сбрасывает автоматические картинки продуктов."""
     op.execute(
         "UPDATE products SET image = NULL, image_type = '', image_source = '', image_ref = '', image_checked_at = NULL "
         "WHERE image_source = 'icon'"

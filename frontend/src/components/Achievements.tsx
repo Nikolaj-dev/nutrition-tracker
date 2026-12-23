@@ -3,6 +3,7 @@ import { ACHIEVEMENTS, ACHIEVEMENT_COUNT, MILESTONE_DAYS, achievement, daysLabel
 
 type Props = { streak: number; best: number };
 
+/** Achievements — панель 365 ачивок на вкладке «Аналитика»: текущий стрик, рекорд, вехи и сетка дней. */
 export function Achievements({ streak, best }: Props) {
   const unlocked = unlockedCount(best);
   const initial = Math.min(ACHIEVEMENT_COUNT, streak + 1);

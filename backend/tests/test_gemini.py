@@ -1,3 +1,5 @@
+"""Проверки разбора ответа Gemini и сборки запроса чата."""
+
 import json
 from datetime import date, datetime
 
@@ -11,10 +13,12 @@ NOON = datetime(2026, 12, 20, 12, 30, tzinfo=ZONE)
 
 
 def reply(data: dict) -> dict:
+    """Ответ Gemini с JSON внутри."""
     return {"candidates": [{"content": {"parts": [{"text": json.dumps(data, ensure_ascii=False)}]}}]}
 
 
 def item(name: str, grams: float, kcal: float, protein: float, fat: float, carbs: float, fiber: float = 0, **extra) -> dict:
+    """Одна позиция еды в ответе модели."""
     return {
         "entry_type": "food", "item_name": name, "amount_text": f"{grams} г", "time": "", "grams_est": grams,
         "kcal_100g": kcal, "protein_100g": protein, "fat_100g": fat, "carbs_100g": carbs, "fiber_100g": fiber,
@@ -23,6 +27,7 @@ def item(name: str, grams: float, kcal: float, protein: float, fat: float, carbs
 
 
 def test_parse_response_scales_per_100g_values():
+    """Состав на 100 г пересчитывается на вес порции."""
     body = reply(
         {
             "reply": "Записал кофе с молоком.",
@@ -47,6 +52,7 @@ def test_parse_response_scales_per_100g_values():
 
 
 def test_water_comes_from_the_water_share_not_the_volume():
+    """Вода порции берётся из доли воды, а не из всего объёма."""
     body = reply(
         {
             "reply": "",
@@ -63,6 +69,7 @@ def test_water_comes_from_the_water_share_not_the_volume():
 
 
 def test_inconsistent_calories_are_reconciled_with_macros():
+    """Если калории не сходятся с БЖУ, берётся среднее и растёт погрешность."""
     analysis = parse_response(reply({"reply": "", "entries": [item("Гречка", 200, 50, 3.6, 1.1, 20, 2.7)]}), date(2026, 12, 20), NOON)
 
     entry = analysis.entries[0]
@@ -72,6 +79,7 @@ def test_inconsistent_calories_are_reconciled_with_macros():
 
 
 def test_saved_preset_overrides_gemini_estimate():
+    """Сохранённый пресет важнее оценки модели."""
     from app.services.gemini import Reference
 
     preset = Reference("Кофе с молоком", 300, 90, 5, 4, 4, 6, 0)
@@ -85,17 +93,20 @@ def test_saved_preset_overrides_gemini_estimate():
 
 
 def test_parse_response_without_food_returns_only_reply():
+    """Сообщение без еды даёт только реплику."""
     analysis = parse_response(reply({"reply": "Привет!", "entries": []}), date(2026, 12, 20), NOON)
     assert analysis.entries == []
     assert analysis.reply == "Привет!"
 
 
 def test_parse_response_rejects_non_json():
+    """Ответ не в JSON считается ошибкой."""
     with pytest.raises(GeminiError):
         parse_response({"candidates": [{"content": {"parts": [{"text": "не json"}]}}]}, date(2026, 12, 20), NOON)
 
 
 def test_build_request_maps_history_and_attaches_photo():
+    """Запрос содержит историю и приложенное фото."""
     from app.services.gemini import ChatImage
 
     request = build_request("гречка 200 г", ChatImage("image/jpeg", "QUJD"), [("user", "кофе"), ("bot", "Записал кофе")], "контекст")
@@ -109,6 +120,7 @@ def test_build_request_maps_history_and_attaches_photo():
 
 
 def test_chat_payload_validation():
+    """Пустое сообщение без фото не принимается."""
     from pydantic import ValidationError
 
     from app.api.chat import ChatIn
@@ -119,5 +131,6 @@ def test_chat_payload_validation():
 
 
 def test_drive_layout_uses_week_start_month():
+    """Неделя на стыке месяцев лежит в папке месяца, где неделя началась."""
     assert day_path(date(2027, 1, 2)) == ("2026-12", "2026-12-31_to_2027-01-06", "2027-01-02.json")
     assert day_path(date(2026, 12, 17)) == ("2026-12", "2026-12-17_to_2026-12-23", "2026-12-17.json")

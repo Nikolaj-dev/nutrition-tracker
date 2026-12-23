@@ -1,3 +1,5 @@
+"""Режим сети, отчёт Telegram и проверка внешних служб из настроек."""
+
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
@@ -25,6 +27,8 @@ WITHOUT = {
 
 
 class NetworkIn(BaseModel):
+    """Включить или выключить прокси Vercel для Gemini и Telegram."""
+
     model_config = ConfigDict(extra="forbid")
 
     use_proxy: bool
@@ -32,18 +36,20 @@ class NetworkIn(BaseModel):
 
 @router.get("/network")
 async def get_network():
+    """Текущий режим сети: настроен ли прокси и используется ли он сейчас."""
     return network.status()
 
 
 @router.put("/network")
 async def put_network(body: NetworkIn):
+    """Переключает Gemini и Telegram между прокси и прямым доступом."""
     await network.set_proxy(body.use_proxy)
     return network.status()
 
 
 @router.post("/telegram/report")
 async def telegram_report(request: Request):
-    """Sends the report for the previous day right away, the same one the bot posts at midnight."""
+    """Сразу шлёт отчёт за прошедшие сутки, тот же, что бот отправляет в полночь."""
     bot = request.app.state.telegram
     try:
         sent = await bot.send_report()
@@ -53,7 +59,7 @@ async def telegram_report(request: Request):
 
 
 async def probe(service: str, name: str, check: Callable[[], Awaitable[str]] | None, skipped: str = "") -> dict:
-    """ok: True/False after a real request, None when the service is not set up or not used in this mode."""
+    """Проверяет одну службу живым запросом. ok пустой, если служба не настроена или в этом режиме не используется."""
     result = {"id": service, "name": name, "without": WITHOUT[service], "ok": None, "message": skipped, "ms": None}
     if check is None:
         return result
@@ -70,6 +76,7 @@ async def probe(service: str, name: str, check: Callable[[], Awaitable[str]] | N
 
 
 async def check_proxy() -> str:
+    """Стучится на прокси без токена. Ответ 401 тоже значит, что Vercel доступен."""
     async with httpx.AsyncClient(timeout=CHECK_TIMEOUT) as client:
         response = await client.post(f"{network.proxy_base()}/api/proxy")
     # Without the token the proxy answers 401: that alone proves Vercel is up and reachable.
@@ -79,6 +86,7 @@ async def check_proxy() -> str:
 
 
 async def check_gemini() -> str:
+    """Проверяет Gemini и возвращает, через что он ответил и какая модель сейчас в работе."""
     result = await gemini.check_connection()
     if not result.get("ok"):
         raise RuntimeError(result.get("message") or "нет ответа")
@@ -86,6 +94,7 @@ async def check_gemini() -> str:
 
 
 async def check_iconify() -> str:
+    """Скачивает запасную иконку и так проверяет, что Iconify отвечает."""
     async with httpx.AsyncClient(timeout=CHECK_TIMEOUT) as client:
         prefix, _, name = FALLBACK["food"].partition(":")
         response = await client.get(ICON_URL.format(set=prefix, name=name))
@@ -96,7 +105,7 @@ async def check_iconify() -> str:
 
 @router.post("/check")
 async def check_services(request: Request):
-    """Pings every external service at once, so the settings screen can show what works right now."""
+    """Одновременно проверяет все внешние службы, чтобы настройки показали, что работает сейчас."""
     status = network.status()
     bot, drive, github = request.app.state.telegram, request.app.state.drive, request.app.state.github
     proxy_note = "" if status["use_proxy"] else "режим прокси выключен — не используется"

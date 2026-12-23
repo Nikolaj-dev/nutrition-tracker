@@ -1,3 +1,8 @@
+"""Разбор JSON импорта: файл, заметка Gemini или дневное зеркало.
+
+Проверяются все записи сразу. При любой ошибке ничего не пишется.
+"""
+
 import json
 
 from pydantic import ValidationError
@@ -9,6 +14,7 @@ MAX_ENTRIES = 500
 
 
 def parse_entries(text: str) -> list[tuple[EntryIn, dict]]:
+    """Проверяет текст и возвращает записи вместе с исходным объектом. Ошибка одной записи отменяет весь импорт."""
     raw_items = _extract_objects(text)
     parsed: list[tuple[EntryIn, dict]] = []
     errors: list[str] = []
@@ -32,6 +38,7 @@ def parse_entries(text: str) -> list[tuple[EntryIn, dict]]:
 
 
 def assign_missing_ids(parsed: list[tuple[EntryIn, dict]], taken: set[str]) -> list[tuple[EntryIn, dict]]:
+    """Выдаёт id записям, у которых его не было, и записывает этот id в исходный объект."""
     used = set(taken) | {entry.id for entry, _ in parsed if entry.id}
     result: list[tuple[EntryIn, dict]] = []
     for entry, raw in parsed:
@@ -45,6 +52,7 @@ def assign_missing_ids(parsed: list[tuple[EntryIn, dict]], taken: set[str]) -> l
 
 
 def _extract_objects(text: str) -> list[dict]:
+    """Достаёт записи из объекта, списка или {"entries": [...]}. Если JSON битый, ищет объекты внутри текста."""
     stripped = text.strip().lstrip("\ufeff")
     if not stripped:
         raise ValueError("Пустой JSON")
@@ -72,6 +80,7 @@ def _extract_objects(text: str) -> list[dict]:
 
 
 def _scan_objects(text: str) -> list[dict]:
+    """Ищет JSON-объекты в тексте, где вокруг записей есть лишние слова, например ответ Gem."""
     decoder = json.JSONDecoder()
     found: list[dict] = []
     index = 0
@@ -96,6 +105,7 @@ def _scan_objects(text: str) -> list[dict]:
 
 
 def brief_error(exc: ValidationError) -> str:
+    """Короткая причина отказа: номер записи уже добавлен снаружи, здесь поле и текст ошибки."""
     first = exc.errors()[0]
     location = ".".join(str(part) for part in first.get("loc", ()))
     message = str(first.get("msg", "проверьте поля"))

@@ -1,3 +1,8 @@
+"""Режим сети: Gemini и Telegram идут через прокси Vercel или напрямую.
+
+Переключатель хранится в основной базе и действует сразу, без перезапуска.
+"""
+
 from app.core.config import get_settings
 from app.core.timeutil import now_tz
 from app.db.models import AppOption
@@ -12,24 +17,28 @@ _use_proxy: bool | None = None
 
 
 def proxy_configured() -> bool:
+    """На сервере заданы адрес и токен прокси."""
     settings = get_settings()
     return bool(settings.gemini_proxy_url and settings.gemini_proxy_token)
 
 
 def proxy_wanted() -> bool:
+    """Пользователь хочет прокси. Пока переключатель не сохраняли, прокси включён, если он настроен."""
     return proxy_configured() if _use_proxy is None else _use_proxy
 
 
 def use_proxy() -> bool:
-    """Gemini and Telegram go through Vercel only when the switch is on and the proxy is configured."""
+    """Запросы к Gemini и Telegram идут через Vercel только когда прокси и включён, и настроен."""
     return proxy_wanted() and proxy_configured()
 
 
 def proxy_base() -> str:
+    """Адрес прокси без завершающего слэша, чтобы к нему дописывать путь функции."""
     return get_settings().gemini_proxy_url.rstrip("/")
 
 
 async def load() -> None:
+    """Читает сохранённый режим прокси при старте сервера."""
     global _use_proxy
     async with MainSessionLocal() as session:
         row = await session.get(AppOption, PROXY_KEY)
@@ -38,6 +47,7 @@ async def load() -> None:
 
 
 async def set_proxy(enabled: bool) -> None:
+    """Сохраняет режим прокси и сразу переключает следующие запросы."""
     global _use_proxy
     async with MainSessionLocal() as session:
         row = await session.get(AppOption, PROXY_KEY)
@@ -51,6 +61,7 @@ async def set_proxy(enabled: bool) -> None:
 
 
 def status() -> dict:
+    """Что сейчас включено: прокси, прямой ключ Gemini, Telegram и Drive. Нужно экрану сети."""
     settings = get_settings()
     return {
         "use_proxy": proxy_wanted(),

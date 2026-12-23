@@ -6,6 +6,7 @@ import type { ServerHealth } from "../types";
 
 export type ServerCheck = { ok: boolean; ms: number; health: ServerHealth | null; error: string; checkedAt: string };
 
+/** uptime — аптайм сервера человеческим языком: дни и часы, часы и минуты или только минуты. */
 function uptime(seconds: number): string {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
@@ -15,6 +16,7 @@ function uptime(seconds: number): string {
   return `${minutes} мин`;
 }
 
+/** checkServer — пинг /api/health и замер отклика. Если связь есть и в очереди есть правки, сразу запускает syncNow. */
 export async function checkServer(): Promise<ServerCheck> {
   const started = performance.now();
   const checkedAt = new Date().toISOString();
@@ -28,6 +30,7 @@ export async function checkServer(): Promise<ServerCheck> {
   }
 }
 
+/** serverHint — короткая строка в шапке панели «Сервер»: проверка, отклик или что записи копятся на телефоне. */
 export function serverHint(check: ServerCheck | null, checking: boolean): string {
   if (checking && !check) return "проверяю…";
   if (!check) return "—";
@@ -37,20 +40,22 @@ export function serverHint(check: ServerCheck | null, checking: boolean): string
 
 type Props = { check: ServerCheck | null; checking: boolean; onCheck: () => void };
 
+/** ServerStatus — карточка связи с сервером в настройках: отклик, аптайм, очередь с телефона и время последней синхронизации. */
 export function ServerStatus({ check, checking, onCheck }: Props) {
   const [queue, setQueue] = useState(networkState().pending);
   const times = syncTimes();
 
   useEffect(() => {
+    /** update — офлайн-очередь изменилась: обновляем число ожидающих отправки. */
     const update = () => setQueue(networkState().pending);
     window.addEventListener(NETWORK_EVENT, update);
     return () => window.removeEventListener(NETWORK_EVENT, update);
   }, []);
 
-  const state = !check ? "off" : check.ok ? "ok" : "error";
+  const statusTone = !check ? "off" : check.ok ? "ok" : "error";
   return (
     <>
-      <div className={`source-card ${state}`}>
+      <div className={`source-card ${statusTone}`}>
         <div className="source-head">
           <span className="source-ico">🖥️</span>
           <span className="source-title">

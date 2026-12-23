@@ -1,3 +1,5 @@
+"""Каталог продуктов: список, картинки, переименование и объединение карточек."""
+
 import base64
 import binascii
 import hashlib
@@ -21,6 +23,8 @@ MAX_UPLOAD_BASE64 = MAX_BYTES * 4 // 3 + 4
 
 
 class ProductImageIn(BaseModel):
+    """Своё фото продукта: тип файла и содержимое в base64."""
+
     model_config = ConfigDict(extra="forbid")
 
     mime_type: Literal["image/jpeg", "image/png", "image/webp"]
@@ -28,6 +32,8 @@ class ProductImageIn(BaseModel):
 
 
 class ProductMerge(BaseModel):
+    """Какие карточки влить в одну: цель и источники."""
+
     model_config = ConfigDict(extra="forbid")
 
     target_id: int
@@ -35,17 +41,21 @@ class ProductMerge(BaseModel):
 
 
 class ProductRename(BaseModel):
+    """Новое название карточки продукта."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=300)
 
 
 def mirror_of(request: Request):
+    """Служба зеркал: после правки каталога обновляет бэкап продуктов и фото."""
     return request.app.state.mirror
 
 
 async def main_product(session: AsyncSession, name: str) -> Product:
-    product = await catalog.find(session, name)
+    """Карточка из основного каталога. Фото и поиск картинок всегда идут туда, даже в тестовом режиме."""
+    product = await catalog.find_product(session, name)
     if product is None:
         raise HTTPException(status_code=404, detail="Продукта нет в основном каталоге")
     return product
@@ -53,12 +63,13 @@ async def main_product(session: AsyncSession, name: str) -> Product:
 
 @router.get("/products")
 async def list_products(session: AsyncSession = Depends(get_session)):
-    usage = func.count(NutritionEntry.id)
+    """Каталог для экрана продуктов: сколько раз продукт ели и когда в последний раз."""
+    usage_count = func.count(NutritionEntry.id)
     rows = await session.execute(
-        select(Product, usage, func.max(NutritionEntry.consumed_date))
+        select(Product, usage_count, func.max(NutritionEntry.consumed_date))
         .outerjoin(NutritionEntry, NutritionEntry.item_name == Product.name)
         .group_by(Product.id)
-        .order_by(usage.desc(), Product.name)
+        .order_by(usage_count.desc(), Product.name)
     )
     return {
         "products": [
@@ -70,18 +81,19 @@ async def list_products(session: AsyncSession = Depends(get_session)):
                 "image_source": product.image_source,
                 "image_ref": product.image_ref,
                 "uses": uses,
-                "last_date": last.isoformat() if last else None,
+                "last_date": last_date.isoformat() if last_date else None,
             }
-            for product, uses, last in rows
+            for product, uses, last_date in rows
         ]
     }
 
 
 @router.get("/products/image")
 async def product_image(request: Request, name: str = Query(min_length=1, max_length=300)):
+    """Отдаёт фото или иконку продукта. Повторный запрос с тем же ETag получает 304."""
     # Photos live in the real catalogue only; dev mode shows the same pictures.
     async with MainSessionLocal() as session:
-        product = await catalog.find(session, name)
+        product = await catalog.find_product(session, name)
         data, mime_type = None, ""
         if product is not None and product.image_source in catalog.PHOTO_SOURCES:
             await session.refresh(product, ["image"])
@@ -97,6 +109,7 @@ async def product_image(request: Request, name: str = Query(min_length=1, max_le
 
 @router.put("/products/image")
 async def upload_product_image(body: ProductImageIn, request: Request, name: str = Query(min_length=1, max_length=300)):
+    """Ставит своё фото на карточку и отправляет его в бэкап."""
     try:
         data = base64.b64decode(body.data, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -115,6 +128,7 @@ async def upload_product_image(body: ProductImageIn, request: Request, name: str
 
 @router.delete("/products/image", status_code=204)
 async def delete_product_image(request: Request, name: str = Query(min_length=1, max_length=300)):
+    """Убирает картинку и запрещает подбирать её заново, пока пользователь сам не попросит."""
     async with MainSessionLocal() as session:
         product = await main_product(session, name)
         had_photo = product.image_source == "user"
@@ -128,6 +142,7 @@ async def delete_product_image(request: Request, name: str = Query(min_length=1,
 
 @router.post("/products/image/search")
 async def search_product_image(name: str = Query(min_length=1, max_length=300)):
+    """Заново подбирает иконку. Своё фото не трогает: его сначала нужно удалить."""
     async with MainSessionLocal() as session:
         product = await main_product(session, name)
         if product.image_source == "user":
@@ -142,6 +157,7 @@ async def search_product_image(name: str = Query(min_length=1, max_length=300)):
 
 @router.post("/products/merge")
 async def merge_products(body: ProductMerge, request: Request, session: AsyncSession = Depends(get_session)):
+    """Объединяет несколько карточек в одну и переименовывает записи журнала."""
     target = await session.get(Product, body.target_id)
     sources = list(await session.scalars(select(Product).where(Product.id.in_(body.source_ids))))
     if target is None or len(sources) != len(set(body.source_ids)):
@@ -157,6 +173,7 @@ async def merge_products(body: ProductMerge, request: Request, session: AsyncSes
 
 @router.patch("/products/{product_id}")
 async def rename_product(product_id: int, body: ProductRename, request: Request, session: AsyncSession = Depends(get_session)):
+    """Переименовывает продукт в каталоге и во всех записях журнала."""
     product = await session.get(Product, product_id)
     if product is None:
         raise HTTPException(status_code=404, detail="Продукт не найден")

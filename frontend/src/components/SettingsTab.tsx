@@ -72,6 +72,7 @@ const RESTORE_TEXT: Record<Restore, { title: string; text: string }> = {
   },
 };
 
+/** backupHealth — цвет и подпись плитки резервной базы по syncStatus. */
 function backupHealth(status: SyncStatus | null): { health: Health; text: string } {
   if (!status) return { health: "off", text: "—" };
   if (status.backup_available === false) return { health: "error", text: "недоступна" };
@@ -79,6 +80,7 @@ function backupHealth(status: SyncStatus | null): { health: Health; text: string
   return status.last_backup_at ? { health: "ok", text: formatStamp(status.last_backup_at) } : { health: "warn", text: "ещё не было" };
 }
 
+/** driveHealth — цвет и подпись Google Drive: выключен, ошибка, очередь дней или время последней выгрузки. */
 function driveHealth(status: SyncStatus | null): { health: Health; text: string } {
   if (!status) return { health: "off", text: "—" };
   const drive = status.drive;
@@ -88,6 +90,7 @@ function driveHealth(status: SyncStatus | null): { health: Health; text: string 
   return drive.last_success_at ? { health: "ok", text: formatStamp(drive.last_success_at) } : { health: "warn", text: "ждёт выгрузки" };
 }
 
+/** githubHealth — цвет и подпись GitHub-бэкапа, по той же схеме что у Drive. */
 function githubHealth(status: SyncStatus | null): { health: Health; text: string } {
   if (!status) return { health: "off", text: "—" };
   const github = status.github;
@@ -99,11 +102,12 @@ function githubHealth(status: SyncStatus | null): { health: Health; text: string
 
 type Props = Shared & { focus: SettingsSection | null };
 
+/** SettingsTab — вкладка настроек: сервер, цели, бэкапы, импорт, прокси, Telegram, журнал событий и DEV-режим. */
 export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props) {
   const [open, setOpen] = useState<Set<SettingsSection>>(() => new Set<SettingsSection>(focus ? [focus, "server", "services"] : ["server", "services"]));
   const [server, setServer] = useState<ServerCheck | null>(null);
   const [pinging, setPinging] = useState(false);
-  const [text, setText] = useState("");
+  const [jsonPaste, setJsonPaste] = useState("");
   const [busy, setBusy] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -122,6 +126,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   const restoreInput = useRef<HTMLInputElement>(null);
   const devMode = isDevMode();
 
+  /** loadSystem — цели, статус бэкапов и число ошибок в журнале событий. */
   async function loadSystem() {
     try {
       const [settings, syncStatus] = await Promise.all([api.settings(), api.syncStatus()]);
@@ -136,6 +141,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  /** checkServices — проверка внешних сервисов и обновление режима сети. */
   async function checkServices() {
     setChecking(true);
     try {
@@ -149,6 +155,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  /** pingServer — ручная проверка сервера с тостом об отклике. */
   async function pingServer() {
     setPinging(true);
     const result = await checkServer();
@@ -174,20 +181,23 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     requestAnimationFrame(() => document.getElementById(`settings-${focus}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [focus]);
 
+  /** toggle — открывает или закрывает панель настроек. */
   function toggle(section: SettingsSection) {
     setOpen((current) => {
-      const next = new Set(current);
-      if (next.has(section)) next.delete(section);
-      else next.add(section);
-      return next;
+      const nextOpen = new Set(current);
+      if (nextOpen.has(section)) nextOpen.delete(section);
+      else nextOpen.add(section);
+      return nextOpen;
     });
   }
 
+  /** openSection — раскрывает панель и прокручивает к ней (плитки бэкапа сверху). */
   function openSection(section: SettingsSection) {
     setOpen((current) => new Set(current).add(section));
     requestAnimationFrame(() => document.getElementById(`settings-${section}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
+  /** importDocuments — по очереди импортирует JSON-документы, собирает отчёт и прыгает на последний затронутый день. */
   async function importDocuments(documents: { name: string; body: string }[]) {
     setBusy("import");
     setReport(null);
@@ -215,12 +225,13 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
       toast(`Записано в базу: ${total}`);
       const days = [...touched].sort();
       if (days.length && !touched.has(date)) setDate(days[days.length - 1]);
-      setText("");
+      setJsonPaste("");
     }
     setBusy("");
     await loadSystem();
   }
 
+  /** importFiles — читает выбранные JSON-файлы и передаёт их в importDocuments. */
   async function importFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     const documents = await Promise.all([...files].map(async (file) => ({ name: file.name, body: await file.text() })));
@@ -228,12 +239,14 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     if (fileInput.current) fileInput.current.value = "";
   }
 
+  /** onDrop — импорт файлов, брошенных на зону выбора JSON. */
   function onDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragOver(false);
     void importFiles(event.dataTransfer.files);
   }
 
+  /** runAction — общая обёртка бэкапа/восстановления: busy, отчёт в панели копий и тост при успехе. */
   async function runAction(kind: string, action: () => Promise<SyncAction>, success: string, failure: string) {
     setBusy(kind);
     setReport(null);
@@ -249,6 +262,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  /** checkInbox — ручная проверка папки Gemini на Google Drive. */
   async function checkInbox() {
     setBusy("inbox");
     setReport(null);
@@ -264,6 +278,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  /** copyInstruction — копирует инструкцию для Gem в буфер обмена. */
   async function copyInstruction() {
     try {
       await navigator.clipboard.writeText(GEM_INSTRUCTION);
@@ -273,11 +288,12 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  /** downloadFull — скачивает полную копию базы как JSON-файл. */
   async function downloadFull() {
     setBusy("export");
     try {
-      const document_ = await api.exportFull();
-      const blob = new Blob([JSON.stringify(document_, null, 1)], { type: "application/json" });
+      const fullExport = await api.exportFull();
+      const blob = new Blob([JSON.stringify(fullExport, null, 1)], { type: "application/json" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = `anemobook-${new Date().toISOString().slice(0, 10)}.json`;
@@ -291,6 +307,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  /** pickRestoreFile — читает файл полной копии и открывает подтверждение восстановления. */
   async function pickRestoreFile(files: FileList | null) {
     const file = files?.[0];
     if (restoreInput.current) restoreInput.current.value = "";
@@ -299,12 +316,13 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     setConfirmRestore("file");
   }
 
+  /** runRestore — запускает выбранное восстановление после подтверждения в модалке. */
   function runRestore(source: Restore) {
     setConfirmRestore(null);
     if (source === "file") {
-      const body = restoreText;
+      const restoreBody = restoreText;
       setRestoreText("");
-      void runAction("restore-file", () => api.restoreFile(body), "История восстановлена из файла", "Восстановление не выполнено");
+      void runAction("restore-file", () => api.restoreFile(restoreBody), "История восстановлена из файла", "Восстановление не выполнено");
       return;
     }
     if (source === "drive") void runAction("restore-drive", api.restoreDrive, "История восстановлена с Google Drive", "Восстановление не выполнено");
@@ -312,11 +330,13 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     else void runAction("restore", api.restoreAll, "История восстановлена", "Восстановление не выполнено");
   }
 
+  /** toggleDevMode — переключает DEV и перезагружает страницу, чтобы все вкладки взяли новый режим. */
   function toggleDevMode() {
     setDevMode(!devMode);
     window.location.reload();
   }
 
+  /** resetDevData — пересоздаёт тестовые данные DEV-режима. */
   async function resetDevData() {
     setBusy("dev");
     try {
@@ -330,6 +350,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
     }
   }
 
+  /** sendTelegramReport — просит бота прислать отчёт за вчера и пишет результат в панель. */
   async function sendTelegramReport() {
     setBusy("telegram");
     setReport(null);
@@ -346,6 +367,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
   const backup = backupHealth(status);
   const drive = driveHealth(status);
   const github = githubHealth(status);
+  /** reportFor — блок отчёта операции, если он относится к этой секции. */
   const reportFor = (section: SettingsSection) =>
     report?.section === section && <div className={`detail-box ${report.ok ? "ok" : "error"} pre-line`}>{report.text}</div>;
   const goalSummary = norms
@@ -581,9 +603,9 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
             onChange={(event) => void importFiles(event.target.files)}
           />
         </label>
-        <textarea className="form-input json-area" value={text} onChange={(event) => setText(event.target.value)} placeholder="…или вставьте JSON сюда" />
-        {text.trim() && (
-          <button type="button" className="btn-primary wide" disabled={busy !== ""} onClick={() => void importDocuments([{ name: "Вставка", body: text }])}>
+        <textarea className="form-input json-area" value={jsonPaste} onChange={(event) => setJsonPaste(event.target.value)} placeholder="…или вставьте JSON сюда" />
+        {jsonPaste.trim() && (
+          <button type="button" className="btn-primary wide" disabled={busy !== ""} onClick={() => void importDocuments([{ name: "Вставка", body: jsonPaste }])}>
             {busy === "import" ? "Записываю…" : "Записать в базу"}
           </button>
         )}
@@ -691,6 +713,7 @@ export function SettingsTab({ date, setDate, toast, logout, focus, goTo }: Props
 
 type PanelProps = { id: SettingsSection; icon: string; title: string; hint: string; open: boolean; onToggle: () => void; children: ReactNode };
 
+/** Panel — сворачиваемая секция настроек: иконка, заголовок, краткий статус и тело. */
 function Panel({ id, icon, title, hint, open, onToggle, children }: PanelProps) {
   return (
     <div id={`settings-${id}`} className={`panel${open ? " open" : ""}`}>

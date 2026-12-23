@@ -1,3 +1,5 @@
+"""Чат с Gemini: сообщение или фото превращается в записи журнала."""
+
 from datetime import date as Date
 from datetime import datetime, time
 from typing import Annotated, Literal
@@ -21,6 +23,8 @@ MAX_IMAGE_BASE64 = 4_000_000
 
 
 class ChatImageIn(BaseModel):
+    """Фото в запросе чата: тип и содержимое в base64."""
+
     model_config = ConfigDict(extra="forbid")
 
     mime_type: Literal["image/jpeg", "image/png", "image/webp"]
@@ -28,6 +32,8 @@ class ChatImageIn(BaseModel):
 
 
 class ChatIn(BaseModel):
+    """Одно сообщение чата: текст, день и необязательное фото."""
+
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(default="", max_length=2000)
@@ -36,6 +42,7 @@ class ChatIn(BaseModel):
 
 
 def message_payload(row: ChatMessage) -> dict:
+    """Одно сообщение переписки для экрана чата, вместе с тем, что бот записал."""
     return {
         "id": row.id,
         "role": row.role,
@@ -49,12 +56,14 @@ def message_payload(row: ChatMessage) -> dict:
 
 @router.get("/chat")
 async def chat_history(limit: Annotated[int, Query(ge=1, le=300)] = 80, session: AsyncSession = Depends(get_session)):
+    """Последние сообщения чата и признак, настроен ли Gemini."""
     rows = list(await session.scalars(select(ChatMessage).order_by(ChatMessage.id.desc()).limit(limit)))
     return {"configured": gemini.configured(), "messages": [message_payload(row) for row in reversed(rows)]}
 
 
 @router.post("/chat")
 async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depends(get_session)):
+    """Отправляет сообщение в Gemini, сохраняет разобранную еду и возвращает обе реплики."""
     text = " ".join(body.text.split())
     if not text and body.image is None:
         raise HTTPException(status_code=422, detail="Напишите сообщение или приложите фото")
@@ -69,16 +78,16 @@ async def chat_send(body: ChatIn, request: Request, session: AsyncSession = Depe
 
 
 async def run_chat(session: AsyncSession, text: str, image: gemini.ChatImage | None, day: Date) -> tuple[ChatMessage, ChatMessage]:
-    """One chat turn shared by the web chat and the Telegram bot: Gemini parses the message, entries are saved, both messages stored."""
+    """Один ход чата для веба и Telegram: Gemini разбирает сообщение, записи сохраняются, обе реплики пишутся в историю."""
     now = now_tz()
     fallback_time = now if day == now.date() else datetime.combine(day, time(12, 0), tzinfo=ZONE)
 
     recent = list(await session.scalars(select(ChatMessage).order_by(ChatMessage.id.desc()).limit(gemini.HISTORY_LIMIT)))
     history = [(row.role, row.text) for row in reversed(recent)]
     dashboard = await build_dashboard(session, day)
-    eaten = {key: dashboard[key] for key in ("protein", "fat", "carbs", "fiber", "liquid_ml")} | {"calories": dashboard["eaten_calories"]}
+    eaten_today = {key: dashboard[key] for key in ("protein", "fat", "carbs", "fiber", "liquid_ml")} | {"calories": dashboard["eaten_calories"]}
     presets = list(await all_presets(session))
-    note = gemini.context_note(day, now, dashboard["targets"], eaten) + "\n" + gemini.presets_note(presets)
+    note = gemini.context_note(day, now, dashboard["targets"], eaten_today) + "\n" + gemini.presets_note(presets)
     references = [
         gemini.Reference(row.name, row.grams_est, row.calories, row.calories_dev, row.protein, row.fat, row.carbs, row.fiber, row.water_ml)
         for row in presets
@@ -102,6 +111,7 @@ async def run_chat(session: AsyncSession, text: str, image: gemini.ChatImage | N
 
 @router.delete("/chat", status_code=204)
 async def chat_clear(session: AsyncSession = Depends(get_session)):
+    """Стирает переписку. Записи журнала, которые чат уже создал, остаются."""
     await session.execute(delete(ChatMessage))
     await session.commit()
     return Response(status_code=204)

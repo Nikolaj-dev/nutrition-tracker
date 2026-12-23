@@ -65,6 +65,7 @@ const PATHS: Record<string, ReactNode> = {
 
 export type IconName = keyof typeof PATHS;
 
+/** Icon — линейная SVG-иконка из набора PATHS. Рисуется currentColor, чтобы брать цвет кнопки. */
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return (
     <svg

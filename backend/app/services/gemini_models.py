@@ -1,3 +1,5 @@
+"""Очередь моделей и ключей Gemini: при лимите или сбое запрос уходит на следующую пару."""
+
 import re
 import time
 from dataclasses import dataclass
@@ -22,6 +24,8 @@ MISSING_SLOT = 501
 
 @dataclass
 class Pause:
+    """До какого времени пару модель+ключ нельзя трогать и почему."""
+
     until: float
     status: int
     reason: str
@@ -29,14 +33,18 @@ class Pause:
 
 @dataclass(frozen=True)
 class Route:
+    """Одна попытка: модель и номер ключа."""
+
     model: str
     slot: int
 
     @property
     def key(self) -> str:
+        """Ключ паузы этой пары модель+ключ."""
         return f"{self.model}#{self.slot}"
 
     def label(self) -> str:
+        """Подпись для журнала и настроек. Номер ключа добавляется, только если ключей несколько."""
         return self.model if len(slots()) == 1 else f"{self.model} (ключ {self.slot})"
 
 
@@ -45,7 +53,7 @@ _last_ok: dict[str, Route] = {}
 
 
 def chain(task: str) -> list[str]:
-    """task: "smart" (chat, photos, voice) or "light" (icons, short phrases)."""
+    """Список моделей задачи: smart для чата, фото и голоса, light для иконок и коротких фраз."""
     settings = get_settings()
     raw = settings.gemini_models_smart if task == "smart" else settings.gemini_models_light
     models = [name.strip() for name in raw.split(",") if name.strip()]
@@ -53,24 +61,27 @@ def chain(task: str) -> list[str]:
 
 
 def direct_keys() -> list[str]:
+    """Ключи для прямого доступа, без пустых."""
     settings = get_settings()
     return [key for key in (settings.gemini_api_key, settings.gemini_api_key_2) if key]
 
 
 def slots() -> list[int]:
-    """Key slots, numbered from 1: each key comes from its own Google project, so each has its own free quota."""
+    """Номера ключей с единицы. У каждого ключа своя бесплатная квота."""
     if network.use_proxy():
         return list(range(1, max(1, get_settings().gemini_proxy_keys) + 1))
     return list(range(1, len(direct_keys()) + 1)) or [1]
 
 
 def until_quota_reset() -> float:
+    """Сколько секунд до сброса дневной квоты. Квота Gemini обновляется в полночь по тихоокеанскому времени."""
     now = datetime.now(QUOTA_ZONE)
     reset = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
     return (reset - now).total_seconds()
 
 
 def pause_seconds(response: httpx.Response) -> tuple[float, str]:
+    """На сколько отложить эту пару и как назвать причину: лимит, перегрузка или недоступная модель."""
     status = response.status_code
     if status == MISSING_SLOT:
         return GONE_PAUSE, "ключ не задан на прокси"
@@ -93,13 +104,14 @@ def pause_seconds(response: httpx.Response) -> tuple[float, str]:
 
 
 def pause(route: Route, response: httpx.Response) -> Pause:
+    """Ставит пару на паузу после неудачного ответа, чтобы следующий запрос её не трогал."""
     seconds, reason = pause_seconds(response)
     _paused[route.key] = Pause(time.time() + seconds, response.status_code, reason)
     return _paused[route.key]
 
 
 def order(task: str) -> list[Route]:
-    """Routes free to try: the best model on every key first, then the next model; when all are paused, the one that frees up first."""
+    """Какие пары модель+ключ пробовать. Сначала лучшая модель на всех ключах. Если все на паузе, берётся та, что освободится раньше."""
     now = time.time()
     routes = [Route(model, slot) for model in chain(task) for slot in slots()]
     free = [route for route in routes if route.key not in _paused or _paused[route.key].until <= now]
@@ -109,15 +121,18 @@ def order(task: str) -> list[Route]:
 
 
 def mark_ok(task: str, route: Route) -> None:
+    """Снимает паузу после удачного ответа и запоминает, чем пользовались в прошлый раз."""
     _paused.pop(route.key, None)
     _last_ok[task] = route
 
 
 def paused_until(route: Route) -> str:
+    """Время окончания паузы для сообщения в журнале."""
     return as_zone(datetime.fromtimestamp(_paused[route.key].until).astimezone()).strftime("%H:%M")
 
 
 def status() -> dict:
+    """Состояние цепочки для экрана логов: модели, ключи и что сейчас на паузе."""
     now = time.time()
     return {
         "smart": chain("smart"),
@@ -134,6 +149,7 @@ def status() -> dict:
 
 
 def summary() -> str:
+    """Короткая строка о моделях и паузах для сводки журнала Gemini."""
     state = status()
     smart = state["last_used"].get("smart") or order("smart")[0].label()
     light = state["last_used"].get("light") or order("light")[0].label()

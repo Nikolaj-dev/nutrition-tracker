@@ -17,6 +17,7 @@ export type Nutrition = {
 
 type Draft = Omit<Nutrition, NumberField | "water_ml"> & Record<NumberField | "water_ml", string>;
 
+/** toDraft — черновик формы из частичных данных записи или пресета. Числа кладёт строками, чтобы поля можно было очистить. */
 export function toDraft(source: Partial<Nutrition>): Draft {
   const draft: Draft = {
     name: source.name ?? "",
@@ -32,9 +33,9 @@ export function toDraft(source: Partial<Nutrition>): Draft {
     fiber: "",
     water_ml: source.water_ml || source.water_ml === 0 ? String(source.water_ml) : "",
   };
-  for (const key of NUMBER_FIELDS) {
-    const value = source[key];
-    draft[key] = value ? String(value) : "";
+  for (const field of NUMBER_FIELDS) {
+    const value = source[field];
+    draft[field] = value ? String(value) : "";
   }
   return draft;
 }
@@ -48,6 +49,7 @@ type Props = {
   deleteLabel?: string;
 };
 
+/** NutritionForm — общая форма записи журнала и пресета: название, порция, КБЖУ и вода. Числа разбирает parseNumber при отправке. */
 export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDelete, deleteLabel = "Удалить" }: Props) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
   const [waterTouched, setWaterTouched] = useState(false);
@@ -55,21 +57,24 @@ export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDele
   const [busy, setBusy] = useState(false);
   const drink = draft.entry_type === "drink";
 
+  /** bind — value/onChange для текстового поля черновика, чтобы не повторять обработчик у каждого input. */
   const bind = (key: keyof Draft) => ({
     value: draft[key],
     onChange: (event: { target: { value: string } }) => setDraft({ ...draft, [key]: event.target.value }),
   });
 
+  /** changeVolume — меняет вес/объём и, если воду ещё не трогали вручную, масштабирует сохранённую долю воды. */
   function changeVolume(value: string) {
     const next = { ...draft, grams_est: value };
-    const before = initial.grams_est ?? 0;
+    const previousGrams = initial.grams_est ?? 0;
     // Keeps the saved water share when only the portion changes.
-    if (!waterTouched && initial.water_ml != null && before > 0) {
-      next.water_ml = String(Math.round(((initial.water_ml * parseNumber(value)) / before) * 10) / 10);
+    if (!waterTouched && initial.water_ml != null && previousGrams > 0) {
+      next.water_ml = String(Math.round(((initial.water_ml * parseNumber(value)) / previousGrams) * 10) / 10);
     }
     setDraft(next);
   }
 
+  /** submit — проверяет название и время, собирает числа и отдаёт Nutrition родителю. */
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -77,7 +82,7 @@ export function NutritionForm({ initial, withTime, submitLabel, onSubmit, onDele
       const name = draft.name.trim();
       if (!name) throw new Error("Введите название");
       if (withTime && !/^\d{2}:\d{2}$/.test(draft.time)) throw new Error("Укажите время");
-      const numbers = Object.fromEntries(NUMBER_FIELDS.map((key) => [key, parseNumber(draft[key])])) as Record<NumberField, number>;
+      const numbers = Object.fromEntries(NUMBER_FIELDS.map((field) => [field, parseNumber(draft[field])])) as Record<NumberField, number>;
       const water_ml = draft.water_ml.trim() ? parseNumber(draft.water_ml) : null;
       setBusy(true);
       await onSubmit({ ...draft, name, amount_text: draft.amount_text.trim(), ...numbers, water_ml });

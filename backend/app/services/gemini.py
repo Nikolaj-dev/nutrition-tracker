@@ -1,3 +1,5 @@
+"""Запросы к Gemini: разбор еды из чата, фразы отчёта и подбор иконок продуктов."""
+
 import asyncio
 import json
 import time
@@ -79,18 +81,20 @@ INSTRUCTION = """Ты — ассистент дневника питания Ane
 
 
 class GeminiError(RuntimeError):
-    pass
+    """Gemini не ответил или вернул то, что нельзя записать в журнал."""
 
 
 @dataclass
 class ChatImage:
+    """Вложение чата: фото или голосовое в base64 вместе с типом файла."""
+
     mime_type: str
     data_base64: str
 
 
 @dataclass
 class Reference:
-    """A user-saved preset: trusted per-gram values that override Gemini's guess."""
+    """Сохранённый пресет: его состав на грамм важнее догадки модели."""
 
     name: str
     grams: float
@@ -105,18 +109,22 @@ class Reference:
 
 @dataclass
 class Analysis:
+    """Ответ модели, уже разложенный на реплику и записи журнала."""
+
     reply: str
     entries: list[EntryCreate]
     sources: list[str]
 
 
 def catalog_note(names: list[str]) -> str:
+    """Строка промпта со списком каталога, чтобы модель писала уже известные названия."""
     if not names:
         return ""
     return "Каталог продуктов пользователя (если позиция — один из них, item_name пиши в точности так): " + "; ".join(names)
 
 
 def reference_note(references: list[Reference]) -> str:
+    """Строка промпта с составом пресетов. По ней модель узнаёт сохранённые порции."""
     if not references:
         return ""
     lines = [
@@ -128,6 +136,7 @@ def reference_note(references: list[Reference]) -> str:
 
 
 def number(item: dict, key: str, limit: float) -> float:
+    """Достаёт число из ответа модели и обрезает его разумным пределом. Мусор превращается в ноль."""
     try:
         value = float(item.get(key) or 0)
     except (TypeError, ValueError):
@@ -136,7 +145,7 @@ def number(item: dict, key: str, limit: float) -> float:
 
 
 def portion(item: dict, grams: float, reference: Reference | None) -> tuple[dict, str]:
-    """Turns per-100 g values into portion totals; the arithmetic is ours, not the model's."""
+    """Переводит состав на 100 г в порцию. Считает приложение, а не модель. Пресет перекрывает оценку Gemini."""
     if reference is not None:
         scale = grams / reference.grams
         values = {key: getattr(reference, key) * scale for key in ("calories", "calories_dev", "protein", "fat", "carbs", "fiber")}
@@ -164,16 +173,19 @@ def portion(item: dict, grams: float, reference: Reference | None) -> tuple[dict
 
 
 def configured() -> bool:
+    """Есть ли чем звать Gemini: прокси в режиме прокси или ключ при прямом доступе."""
     return network.use_proxy() if network.proxy_wanted() else bool(gemini_models.direct_keys())
 
 
 def not_configured_reason() -> str:
+    """Почему чат сейчас недоступен. Текст показывается пользователю и пишется в журнал."""
     if network.proxy_wanted():
         return "Gemini не настроен: включён режим прокси, но GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN не заданы на сервере"
     return "Gemini не настроен: режим прокси выключен, а GEMINI_API_KEY не задан на сервере"
 
 
 def endpoint(route: gemini_models.Route, operation: str = "generateContent") -> tuple[str, dict[str, str]]:
+    """Адрес и заголовки запроса: через прокси или напрямую, с нужным ключом и моделью."""
     settings = get_settings()
     path = f"v1beta/models/{route.model}:{operation}"
     if network.use_proxy():
@@ -183,7 +195,7 @@ def endpoint(route: gemini_models.Route, operation: str = "generateContent") -> 
 
 
 def remaining_note(targets: dict, eaten: dict) -> str:
-    """What is left to the day's norms; negative values are reported as an excess."""
+    """Сколько осталось до норм дня. Перебор пишется как превышение."""
     left = targets["daily_calorie_target"] - eaten["calories"]
     calories = f"до лимита {round(left)} HP" if left >= 0 else f"лимит превышен на {round(-left)} HP"
     floor = targets["calorie_corridor_min"] - eaten["calories"]
@@ -199,6 +211,7 @@ def remaining_note(targets: dict, eaten: dict) -> str:
 
 
 def context_note(day: date, now: datetime, targets: dict, eaten: dict) -> str:
+    """Контекст дня для модели: время, нормы и сколько уже съедено."""
     return (
         f"Сейчас {iso_seconds(now)} (Asia/Qyzylorda). Записи пойдут в день {day.isoformat()}. "
         f"Нормы: HP {targets['calorie_corridor_min']}–{targets['daily_calorie_target']}, белки {targets['protein_target_g']} г, "
@@ -209,7 +222,7 @@ def context_note(day: date, now: datetime, targets: dict, eaten: dict) -> str:
 
 
 def presets_note(presets) -> str:
-    """Presets as ready portions (name, amount_text, calories and macros), for suggestions of what to eat."""
+    """Пресеты как готовые порции, чтобы модель могла предложить, что ещё съесть."""
     lines = [
         f"{row.name}" + (f" ({row.amount_text})" if row.amount_text else "")
         + f": {round(row.calories)} HP, Б {round(row.protein)}, Ж {round(row.fat)}, У {round(row.carbs)}, клетчатка {round(row.fiber)}"
@@ -219,6 +232,7 @@ def presets_note(presets) -> str:
 
 
 def build_request(text: str, image: ChatImage | None, history: list[tuple[str, str]], note: str) -> dict:
+    """Собирает запрос чата: инструкция, история, новое сообщение и вложение."""
     contents = [{"role": "model" if role == "bot" else "user", "parts": [{"text": message}]} for role, message in history[-HISTORY_LIMIT:] if message]
     voice = image is not None and image.mime_type.startswith("audio/")
     default = "Это голосовое сообщение: пойми, что я съел или выпил, и запиши." if voice else "Что на фото? Запиши."
@@ -234,6 +248,7 @@ def build_request(text: str, image: ChatImage | None, history: list[tuple[str, s
 
 
 def parse_response(body: dict, day: date, fallback_time: datetime, references: list[Reference] | None = None) -> Analysis:
+    """Разбирает JSON модели в записи журнала. Калории порции считает само приложение."""
     try:
         text = "".join(part.get("text", "") for part in body["candidates"][0]["content"]["parts"] if not part.get("thought"))
         data = json.loads(text)
@@ -283,17 +298,18 @@ async def analyze(
     day: date,
     fallback_time: datetime,
     references: list[Reference] | None = None,
-    catalog: list[str] | None = None,
+    catalog_names: list[str] | None = None,
 ) -> Analysis:
+    """Отправляет сообщение чата в Gemini и возвращает разобранные записи."""
     if not configured():
         log_event("gemini", "error", "Gemini не настроен", not_configured_reason())
         raise GeminiError(not_configured_reason())
-    request = build_request(text, image, history, "\n".join(filter(None, [note, catalog_note(catalog or []), reference_note(references or [])])))
+    request = build_request(text, image, history, "\n".join(filter(None, [note, catalog_note(catalog_names or []), reference_note(references or [])])))
     asked = {
         "Сообщение": text or "(только фото)",
         "Вложение": ("голосовое" if image.mime_type.startswith("audio/") else "фото") if image else "нет",
         "Реплик в истории": len(history[-HISTORY_LIMIT:]),
-        "Продуктов в каталоге": len(catalog or []),
+        "Продуктов в каталоге": len(catalog_names or []),
         "Пресетов в справочнике": len(references or []),
     }
     response, elapsed, model = await call("smart", request, asked)
@@ -350,6 +366,7 @@ PROXY_STATUS = {
 
 
 def upstream_error(response: httpx.Response) -> str:
+    """Короткий текст ошибки из ответа Gemini или прокси для журнала и пользователя."""
     try:
         body = response.json()
         message = body.get("error", {}).get("message") if isinstance(body.get("error"), dict) else body.get("error")
@@ -359,7 +376,7 @@ def upstream_error(response: httpx.Response) -> str:
 
 
 async def post(url: str, headers: dict[str, str], payload: dict, operation: str, context: dict) -> tuple[httpx.Response, float]:
-    """Sends one request and writes the transport-level record to the proxy log."""
+    """Один запрос к Gemini. Если шли через прокси, пишет отдельную запись в журнал прокси."""
     via_proxy = "x-proxy-token" in headers
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     started = time.perf_counter()
@@ -381,7 +398,7 @@ async def post(url: str, headers: dict[str, str], payload: dict, operation: str,
 
 
 async def call(task: str, payload: dict, context: dict) -> tuple[httpx.Response, float, str]:
-    """Tries the task's models in order: quota, overload or a retired model hands the request to the next one."""
+    """Перебирает модели задачи по порядку: лимит, перегрузка или снятая модель передают запрос следующей."""
     response: httpx.Response | None = None
     elapsed, label = 0.0, ""
     for route in gemini_models.order(task):
@@ -408,6 +425,7 @@ async def call(task: str, payload: dict, context: dict) -> tuple[httpx.Response,
 
 
 def log_proxy(response: httpx.Response, elapsed: float, operation: str, sent: int) -> None:
+    """Пишет в журнал прокси, дошёл ли запрос до Gemini и сколько заняли сеть и модель."""
     status = response.status_code
     upstream = response.headers.get("x-proxy-upstream-ms")
     vercel_id = response.headers.get("x-vercel-id", "")
@@ -438,6 +456,7 @@ def log_proxy(response: httpx.Response, elapsed: float, operation: str, sent: in
 
 
 def reached_gemini(response: httpx.Response) -> bool:
+    """Отличает отказ самой модели от сбоя прокси. От этого зависит, переключать ли модель."""
     if response.status_code == 502:
         return False
     try:
@@ -447,7 +466,7 @@ def reached_gemini(response: httpx.Response) -> bool:
 
 
 async def check_connection() -> dict:
-    """A cheap countTokens round trip that exercises the whole chain without spending generation quota."""
+    """Дешёвая проверка связи через подсчёт токенов, без траты квоты генерации."""
     if not configured():
         return {"ok": False, "message": not_configured_reason()}
     url, headers = endpoint(gemini_models.order("light")[0], "countTokens")
@@ -483,6 +502,7 @@ ICON_INSTRUCTION = """Для каждого продукта выбери одн
 
 
 async def _generate(system: str, parts: list[dict], schema: dict, context: dict, title: str) -> tuple[list, dict, float]:
+    """Фоновый запрос к лёгкой модели. При перегрузке ждёт и пробует снова."""
     request = {
         "system_instruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": parts}],
@@ -511,6 +531,7 @@ async def _generate(system: str, parts: list[dict], schema: dict, context: dict,
 
 
 def usage_details(usage: dict) -> dict:
+    """Токены ответа для журнала. Служебное поле суммы наружу не показывается."""
     return {
         "Токены: запрос / ответ": f"{usage.get('promptTokenCount', 0)} / {usage.get('candidatesTokenCount', 0)}",
         "_tokens": int(usage.get("totalTokenCount") or 0),
@@ -523,7 +544,7 @@ SUPPORT_INSTRUCTION = """Ты — тёплый и тактичный помощ�
 
 
 async def _phrase(instruction: str, text: str, task: str, limit: int = 400) -> str:
-    """One short text from Gemini; empty string when Gemini is unavailable."""
+    """Короткая фраза от Gemini. Если модель недоступна, возвращает пустую строку."""
     if not configured():
         return ""
     schema = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"phrase": {"type": "STRING"}}, "required": ["phrase"]}}
@@ -538,11 +559,12 @@ async def _phrase(instruction: str, text: str, task: str, limit: int = 400) -> s
 
 
 async def support_phrase(summary: str) -> str:
-    """A short encouraging line for the daily report."""
+    """Короткая поддерживающая фраза для ежедневного отчёта."""
     return " ".join((await _phrase(SUPPORT_INSTRUCTION, summary, "фраза для отчёта за день")).split())
 
 
 def parse_queries(items: list[dict]) -> dict[str, list[str]]:
+    """Достаёт из ответа модели английские слова для поиска иконки."""
     queries = {}
     for item in items:
         name = str(item.get("name") or "")
@@ -553,7 +575,7 @@ def parse_queries(items: list[dict]) -> dict[str, list[str]]:
 
 
 async def plan_icon_queries(names: list[str]) -> dict[str, list[str]]:
-    """English words to search the icon sets by name, one request for the whole batch."""
+    """Английские слова для поиска иконок, один запрос на всю пачку продуктов."""
     if not configured() or not names:
         return {}
     schema = {
@@ -572,7 +594,7 @@ async def plan_icon_queries(names: list[str]) -> dict[str, list[str]]:
 
 
 def parse_icon_choices(items: list[dict], allowed: dict[str, set[str]]) -> dict[str, str]:
-    """Keeps only answers naming an icon that was actually offered for that product."""
+    """Оставляет только те ответы, где названа иконка из предложенных этому продукту."""
     choices = {}
     for item in items:
         name, icon = str(item.get("name") or ""), str(item.get("icon") or "")
@@ -582,7 +604,7 @@ def parse_icon_choices(items: list[dict], allowed: dict[str, set[str]]) -> dict[
 
 
 async def choose_icons(offers: list[tuple[str, list[str]]], pool: list[str]) -> dict[str, str]:
-    """offers: (product, refs found for it); pool: food and drink refs ("set:name") offered to every product."""
+    """Просит модель выбрать иконку из найденных и из общего списка еды и напитков."""
     if not configured() or not offers:
         return {}
     lines = [f"{name}" + (f" — найдено: {', '.join(found)}" if found else "") for name, found in offers]

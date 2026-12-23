@@ -1,6 +1,7 @@
 import { nowTimeInZone, todayKey, zonedIso } from "./format";
 import type { EntryDraft, JournalFood, PresetDraft } from "./types";
 
+/** toPreset — поля пресета из продукта журнала или черновика формы. Копирует КБЖУ и воду, без id и счётчика использований. */
 export function toPreset(food: PresetDraft | JournalFood): PresetDraft {
   return {
     name: food.name,
@@ -17,8 +18,9 @@ export function toPreset(food: PresetDraft | JournalFood): PresetDraft {
   };
 }
 
+/** entryFromFood — черновик записи журнала из пресета на выбранный день. Для сегодня ставит текущее время, иначе 12:00. */
 export function entryFromFood(food: PresetDraft, day: string): EntryDraft {
-  const { name, ...rest } = toPreset(food);
+  const { name, ...nutrition } = toPreset(food);
   const time = day === todayKey() ? nowTimeInZone() : "12:00";
-  return { ...rest, item_name: name, recorded_at: zonedIso(day, time), consumed_date: day };
+  return { ...nutrition, item_name: name, recorded_at: zonedIso(day, time), consumed_date: day };
 }

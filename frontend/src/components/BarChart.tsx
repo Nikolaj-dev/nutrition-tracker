@@ -14,6 +14,7 @@ type Props = {
 
 const HEADROOM = 1.15;
 
+/** tickIndexes — какие столбики подписать на оси. При коротком ряде подписывает все дни, при 30 днях — каждый пятый с конца. */
 function tickIndexes(count: number): number[] {
   if (count <= 10) return Array.from({ length: count }, (_, index) => index);
   const step = 5;
@@ -22,9 +23,11 @@ function tickIndexes(count: number): number[] {
   return ticks;
 }
 
+/** BarChart — столбики HP или воды по дням на вкладке «Аналитика». Тап по столбику выбирает день, пунктир — лимит. */
 export function BarChart({ bars, activeKey, limit, lineColor, height, formatValue, onSelect }: Props) {
   const maxValue = Math.max(0, ...bars.map((bar) => bar.value));
   const yMax = Math.max(limit * HEADROOM, maxValue * HEADROOM, 1);
+  /** pct — высота столбика или линии в процентах от шкалы с запасом сверху. */
   const pct = (value: number) => `${(value / yMax) * 100}%`;
   const dense = bars.length > 10;
   const ticks = tickIndexes(bars.length);
@@ -55,16 +58,16 @@ export function BarChart({ bars, activeKey, limit, lineColor, height, formatValu
       </div>
       <div className="bc-axis">
         {ticks.map((index, order) => {
-          const key = bars[index].key;
-          const day = Number(key.slice(8, 10));
-          const withMonth = order === 0 || bars[ticks[order - 1]].key.slice(5, 7) !== key.slice(5, 7);
+          const dayKey = bars[index].key;
+          const day = Number(dayKey.slice(8, 10));
+          const withMonth = order === 0 || bars[ticks[order - 1]].key.slice(5, 7) !== dayKey.slice(5, 7);
           return (
             <span
-              key={key}
-              className={`bc-tick${key === activeKey ? " active" : ""}`}
+              key={dayKey}
+              className={`bc-tick${dayKey === activeKey ? " active" : ""}`}
               style={{ left: `${((index + 0.5) / bars.length) * 100}%` }}
             >
-              {withMonth ? dayMonth(key) : day}
+              {withMonth ? dayMonth(dayKey) : day}
             </span>
           );
         })}

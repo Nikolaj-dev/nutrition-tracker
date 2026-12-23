@@ -19,6 +19,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Добавляет каталог продуктов с синонимами и картинками."""
     op.create_table(
         "products",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
@@ -36,4 +37,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Удаляет каталог продуктов."""
     op.drop_table("products")

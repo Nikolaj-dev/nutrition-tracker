@@ -1,1 +1,1 @@
-"""Nutrition tracker."""
+"""Дневник питания AnemoBook."""

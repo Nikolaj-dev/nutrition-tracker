@@ -1,3 +1,5 @@
+"""Частые продукты из журнала для вкладки пресетов."""
+
 from collections.abc import Iterable
 from typing import Any
 
@@ -8,7 +10,7 @@ NUMBER_FIELDS = ("grams_est", "calories", "calories_dev", "protein", "fat", "car
 
 
 def frequent_foods(entries_newest_first: Iterable[Any], saved_presets: Iterable[Any], limit: int) -> list[dict]:
-    """One card per product from the journal with its latest portion; saved presets are excluded."""
+    """Одна карточка на продукт с последней порцией. Уже сохранённые пресеты в список не попадают."""
     saved = {name_key(preset.name) for preset in saved_presets}
     foods: dict[str, dict] = {}
     for entry in entries_newest_first:

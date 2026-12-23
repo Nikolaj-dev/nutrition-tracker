@@ -1,3 +1,5 @@
+"""Таблицы основной базы: журнал питания, вес, каталог, чат и служебные записи."""
+
 from datetime import date, datetime
 
 from sqlalchemy import Boolean, Date, DateTime, Float, Index, Integer, LargeBinary, String, Text
@@ -8,6 +10,8 @@ from app.db.base import Base
 
 
 class UserSettings(Base):
+    """Единственная строка целей. Нормы считаются из веса и вручную не задаются."""
+
     __tablename__ = "user_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -24,6 +28,8 @@ class UserSettings(Base):
 
 
 class NutritionEntry(Base):
+    """Одна съеденная или выпитая порция. Из этих строк собираются день, аналитика и бэкап."""
+
     __tablename__ = "nutrition_entries"
     __table_args__ = (Index("ix_nutrition_entries_consumed_date", "consumed_date"),)
 
@@ -46,6 +52,8 @@ class NutritionEntry(Base):
 
 
 class WaterLog(Base):
+    """Вода, долитая кнопками за день, сверх воды из еды и напитков."""
+
     __tablename__ = "water_logs"
 
     day: Mapped[date] = mapped_column(Date, primary_key=True)
@@ -54,6 +62,8 @@ class WaterLog(Base):
 
 
 class WeightLog(Base):
+    """Замер веса за день. Последний замер задаёт текущий вес и пересчёт норм."""
+
     __tablename__ = "weight_logs"
 
     day: Mapped[date] = mapped_column(Date, primary_key=True)
@@ -62,6 +72,8 @@ class WeightLog(Base):
 
 
 class Preset(Base):
+    """Сохранённая порция, которую можно одним нажатием добавить в журнал."""
+
     __tablename__ = "presets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -80,7 +92,7 @@ class Preset(Base):
 
 
 class Product(Base):
-    """One card per real product; journal entries carry its name, and aliases catch the other spellings."""
+    """Карточка продукта: одно название в журнале, синонимы и картинка."""
 
     __tablename__ = "products"
 
@@ -99,6 +111,8 @@ class Product(Base):
 
 
 class ChatMessage(Base):
+    """Реплика чата с Gemini. Само фото не хранится, только признак, что оно было."""
+
     __tablename__ = "chat_messages"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -111,6 +125,8 @@ class ChatMessage(Base):
 
 
 class AppLog(Base):
+    """Событие журнала: запуск, ошибка, запрос к Gemini или прокси. Хранится 30 дней."""
+
     __tablename__ = "app_logs"
     __table_args__ = (Index("ix_app_logs_source_id", "source", "id"),)
 
@@ -126,7 +142,7 @@ class AppLog(Base):
 
 
 class AppOption(Base):
-    """Server-wide switches set from the settings screen (e.g. the proxy mode); always read from the real schema."""
+    """Серверный переключатель из настроек, например режим прокси. Всегда читается из основной схемы."""
 
     __tablename__ = "app_options"
 
@@ -136,6 +152,8 @@ class AppOption(Base):
 
 
 class SyncLog(Base):
+    """Итог импорта, бэкапа или восстановления. Показывается в истории операций."""
+
     __tablename__ = "sync_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

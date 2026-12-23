@@ -1,3 +1,5 @@
+"""Telegram-бот: записывает еду как чат приложения и в полночь шлёт отчёт за день."""
+
 import asyncio
 import base64
 import contextlib
@@ -45,11 +47,12 @@ FALLBACK_SUPPORT = {
 
 
 def day_label(day: date) -> str:
+    """Дата по-русски для отчёта, например «21 декабря»."""
     return f"{day.day} {MONTHS[day.month - 1]}"
 
 
 def mark(value: float, target: float, low: float, high: float | None = None) -> str:
-    """✅ inside [low, high] share of the target, ⬇️ below, ⬆️ above; high=None means more is always fine."""
+    """Отметка к норме: галочка внутри допуска, стрелка вниз при недоборе, вверх при переборе."""
     if target <= 0:
         return ""
     share = value / target
@@ -61,7 +64,7 @@ def mark(value: float, target: float, low: float, high: float | None = None) -> 
 
 
 def verdict(dashboard: dict) -> tuple[str, str]:
-    """(kind, text): kind picks the fallback phrase."""
+    """Итог дня и короткая формулировка. По итогу выбирается запасная фраза отчёта."""
     targets, eaten = dashboard["targets"], dashboard["eaten_calories"]
     if not dashboard["entries"]:
         return "empty", "записей за день нет"
@@ -73,7 +76,7 @@ def verdict(dashboard: dict) -> tuple[str, str]:
 
 
 def report_text(day: date, dashboard: dict) -> tuple[str, str]:
-    """(report without the phrase, kind of the day)."""
+    """Текст отчёта без поддерживающей фразы и вид итога дня."""
     targets = dashboard["targets"]
     lines = [f"🌙 Начались новые сутки. Отчёт за {day_label(day)}:", ""]
     entries = dashboard["entries"]
@@ -100,20 +103,26 @@ def report_text(day: date, dashboard: dict) -> tuple[str, str]:
 
 
 class TelegramError(RuntimeError):
+    """Ошибка Telegram. Токен бота из текста ошибки вырезается."""
+
     def __init__(self, message: str) -> None:
+        """Прячет токен, если он попал в текст ошибки."""
         token = get_settings().telegram_bot_token
         super().__init__(message.replace(token, "<token>") if token else message)
 
 
 def allowed_users() -> set[int]:
+    """Telegram id, которым разрешено писать боту."""
     return {int(part) for part in get_settings().telegram_allowed_users.replace(";", ",").split(",") if part.strip().isdigit()}
 
 
 def fmt(value: float) -> str:
+    """Число с пробелом между тысячами для сообщений бота."""
     return f"{round(value):,}".replace(",", " ")
 
 
 def items_text(items: list[dict]) -> str:
+    """Список только что записанных позиций и сумма калорий под ответом бота."""
     lines = [f"• {item['item_name']}" + (f" — {item['amount_text']}" if item.get("amount_text") else "") + f" · {fmt(item['calories'])} ± {fmt(item['calories_dev'])} HP" for item in items]
     if len(items) > 1:
         lines.append(f"Итого: {fmt(sum(item['calories'] for item in items))} HP")
@@ -121,6 +130,7 @@ def items_text(items: list[dict]) -> str:
 
 
 def day_text(dashboard: dict) -> str:
+    """Итоги сегодняшнего дня для команды /today."""
     targets = dashboard["targets"]
     lines = [
         f"Сегодня: {fmt(dashboard['eaten_calories'])} ± {fmt(dashboard['calories_dev'])} из {fmt(targets['daily_calorie_target'])} HP"
@@ -137,7 +147,10 @@ def day_text(dashboard: dict) -> str:
 
 
 class TelegramBot:
+    """Опрос Telegram и ответы на сообщения разрешённых пользователей."""
+
     def __init__(self, mirror) -> None:
+        """Бот пишет в журнал через ту же службу зеркал, что и приложение."""
         self.mirror = mirror
         self.task: asyncio.Task | None = None
         self.client: httpx.AsyncClient | None = None
@@ -145,36 +158,41 @@ class TelegramBot:
 
     @property
     def enabled(self) -> bool:
+        """Бот включён, если на сервере задан токен."""
         return bool(get_settings().telegram_bot_token)
 
     def start(self) -> None:
+        """Запускает опрос Telegram."""
         if self.enabled:
             self.task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
+        """Останавливает опрос при выключении сервера."""
         if self.task is not None:
             self.task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self.task
 
-    def _route(self, method: str = "", file: str = "") -> tuple[str, dict[str, str], dict[str, str]]:
-        """(url, query, headers): through the Vercel relay in proxy mode, otherwise straight to Telegram."""
+    def _route(self, method: str = "", file_path: str = "") -> tuple[str, dict[str, str], dict[str, str]]:
+        """Адрес, параметры и заголовки: через прокси или напрямую в Telegram."""
         settings = get_settings()
         if network.proxy_wanted():
             if not network.proxy_configured():
                 raise TelegramError("включён режим прокси, но GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN не заданы")
             headers = {"x-proxy-token": settings.gemini_proxy_token, "x-telegram-token": settings.telegram_bot_token}
-            return f"{network.proxy_base()}/api/telegram", {"method": method} if method else {"file": file}, headers
+            return f"{network.proxy_base()}/api/telegram", {"method": method} if method else {"file": file_path}, headers
         token = settings.telegram_bot_token
-        url = f"{network.TELEGRAM_API}/bot{token}/{method}" if method else f"{network.TELEGRAM_API}/file/bot{token}/{file}"
+        url = f"{network.TELEGRAM_API}/bot{token}/{method}" if method else f"{network.TELEGRAM_API}/file/bot{token}/{file_path}"
         return url, {}, {}
 
     async def ping(self, timeout: httpx.Timeout) -> str:
+        """Проверяет, что бот отвечает, и возвращает его имя."""
         async with httpx.AsyncClient(timeout=timeout) as client:
             me = await self.call("getMe", via=client)
         return f"@{me.get('username', '?')}"
 
     async def call(self, method: str, via: httpx.AsyncClient | None = None, **payload):
+        """Вызывает метод Telegram и требует успешный ответ."""
         url, query, headers = self._route(method=method)
         try:
             response = await (via or self.client).post(url, params=query, json=payload, headers=headers)
@@ -186,9 +204,10 @@ class TelegramBot:
         return body.get("result")
 
     async def download(self, file_id: str) -> bytes:
+        """Скачивает фото или голосовое, которое прислали боту."""
         info = await self.call("getFile", file_id=file_id)
         try:
-            url, query, headers = self._route(file=info["file_path"])
+            url, query, headers = self._route(file_path=info["file_path"])
             response = await self.client.get(url, params=query, headers=headers)
             response.raise_for_status()
         except (httpx.HTTPError, KeyError, TypeError) as exc:
@@ -196,7 +215,7 @@ class TelegramBot:
         return response.content
 
     async def broadcast(self, text: str) -> int:
-        """Sends to every allowed user (a private chat's id equals the user's id); returns how many got it."""
+        """Шлёт текст каждому разрешённому пользователю и возвращает, скольким дошло."""
         users = sorted(allowed_users())
         if not self.enabled or not users:
             raise TelegramError("бот не настроен: нужны TELEGRAM_BOT_TOKEN и TELEGRAM_ALLOWED_USERS")
@@ -208,6 +227,7 @@ class TelegramBot:
         return sent
 
     async def send_report(self, day: date | None = None) -> int:
+        """Собирает отчёт за день и рассылает его разрешённым пользователям."""
         day = day or today_in_zone() - timedelta(days=1)
         async with MainSessionLocal() as session:
             dashboard = await build_dashboard(session, day)
@@ -218,6 +238,7 @@ class TelegramBot:
         return sent
 
     async def scheduled_report(self) -> None:
+        """Полуночный отчёт. Если бот не настроен, ничего не делает."""
         if not self.enabled or not allowed_users():
             return
         try:
@@ -226,10 +247,12 @@ class TelegramBot:
             log_event("app", "error", "Telegram: не отправил отчёт", f"{type(exc).__name__}: {exc}"[:300], error_details(exc))
 
     async def say(self, chat_id: int, text: str, undo: int | None = None) -> None:
+        """Отправляет текст в чат и при необходимости кнопку «Отменить»."""
         markup = {"inline_keyboard": [[{"text": "↩️ Отменить", "callback_data": f"{UNDO}{undo}"}]]} if undo else None
         await self.call("sendMessage", chat_id=chat_id, text=text[:4000], **({"reply_markup": markup} if markup else {}))
 
     async def _loop(self) -> None:
+        """Держит связь с Telegram и передаёт новые сообщения обработчику."""
         offset, failures, ready = 0, 0, False
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             self.client = client
@@ -258,6 +281,7 @@ class TelegramBot:
                         log_event("app", "error", "Telegram-бот: сбой обработки сообщения", f"{type(exc).__name__}: {exc}"[:300], error_details(exc))
 
     async def handle(self, update: dict) -> None:
+        """Разбирает одно обновление: команду, еду, фото или нажатие кнопки."""
         if "callback_query" in update:
             await self.on_callback(update["callback_query"])
             return
@@ -287,13 +311,14 @@ class TelegramBot:
         await self.chat(chat_id, text, image)
 
     async def refuse(self, chat_id: int, user_id: int, sender: dict) -> None:
+        """Отвечает постороннему и один раз пишет об этом в журнал."""
         await self.say(chat_id, f"Это личный бот AnemoBook. Ваш Telegram ID: {user_id}. Чтобы пользоваться, добавьте его в TELEGRAM_ALLOWED_USERS на сервере.")
         if user_id not in self.refused:
             self.refused.add(user_id)
             log_event("app", "warning", "Telegram-бот: сообщение от постороннего", f"ID {user_id}", {"Имя": sender.get("username") or sender.get("first_name") or "—"})
 
     async def image_of(self, chat_id: int, message: dict) -> gemini.ChatImage | None | bool:
-        """The attached photo as base64; False when it was attached but cannot be used (the user has been told)."""
+        """Достаёт фото или голосовое. Ложь значит, что вложение было, но его нельзя использовать, и человеку уже сказали."""
         voice = message.get("voice") or (message.get("audio") if str((message.get("audio") or {}).get("mime_type", "")) in AUDIO_MIME else None)
         if message.get("photo"):
             file_id, mime_type = message["photo"][-1]["file_id"], "image/jpeg"
@@ -311,6 +336,7 @@ class TelegramBot:
         return gemini.ChatImage(mime_type, data)
 
     async def chat(self, chat_id: int, text: str, image: gemini.ChatImage | None) -> None:
+        """Прогоняет сообщение через тот же разбор, что и чат приложения, и отвечает итогом."""
         await self.call("sendChatAction", chat_id=chat_id, action="typing")
         day = today_in_zone()
         try:
@@ -326,6 +352,7 @@ class TelegramBot:
         await self.say(chat_id, f"{bot.text}\n\n{items_text(bot.items)}", undo=bot.id)
 
     async def on_callback(self, query: dict) -> None:
+        """По кнопке «Отменить» удаляет записи этого ответа бота."""
         user_id = (query.get("from") or {}).get("id")
         data = str(query.get("data") or "")
         message = query.get("message") or {}

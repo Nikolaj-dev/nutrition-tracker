@@ -1,3 +1,8 @@
+"""Чтение и запись журнала в основной базе.
+
+Эти функции не считают итоги дня: они только достают записи, воду, вес и пресеты для API и бэкапа.
+"""
+
 from datetime import date
 
 from sqlalchemy import delete, func, select
@@ -28,6 +33,7 @@ ENTRY_FIELDS = (
 
 
 def default_settings() -> UserSettings:
+    """Стартовые цели до первого пересчёта по весу."""
     return UserSettings(
         id=1,
         daily_calorie_target=2200,
@@ -44,6 +50,7 @@ def default_settings() -> UserSettings:
 
 
 async def ensure_settings(session: AsyncSession) -> UserSettings:
+    """Строка целей. Если её ещё нет, создаёт и сразу считает нормы."""
     row = await session.get(UserSettings, 1)
     if row is not None:
         return row
@@ -56,16 +63,19 @@ async def ensure_settings(session: AsyncSession) -> UserSettings:
 
 
 async def count_entries(session: AsyncSession) -> int:
+    """Сколько записей в журнале. По нулю сервер понимает, что базу нужно восстановить."""
     value = await session.scalar(select(func.count()).select_from(NutritionEntry))
     return int(value or 0)
 
 
 async def entries_for_date(session: AsyncSession, day: date) -> list[NutritionEntry]:
+    """Записи одного дня по времени. Нужны журналу и дневному зеркалу."""
     rows = await session.scalars(select(NutritionEntry).where(NutritionEntry.consumed_date == day))
     return sorted(rows, key=entry_sort_key)
 
 
 async def entries_between(session: AsyncSession, start: date, end: date) -> list[NutritionEntry]:
+    """Записи диапазона дат для аналитики за 7 или 30 дней."""
     rows = await session.scalars(
         select(NutritionEntry).where(NutritionEntry.consumed_date >= start, NutritionEntry.consumed_date <= end)
     )
@@ -73,6 +83,7 @@ async def entries_between(session: AsyncSession, start: date, end: date) -> list
 
 
 async def calories_by_day(session: AsyncSession, start: date, end: date) -> dict[date, float]:
+    """Сумма калорий по дням. По ней считаются стрик, рекорд и календарь месяца."""
     rows = await session.execute(
         select(NutritionEntry.consumed_date, func.sum(NutritionEntry.calories))
         .where(NutritionEntry.consumed_date >= start, NutritionEntry.consumed_date <= end)
@@ -82,6 +93,7 @@ async def calories_by_day(session: AsyncSession, start: date, end: date) -> dict
 
 
 async def taken_ids_for(session: AsyncSession, entries: list[EntryIn]) -> set[str]:
+    """Уже занятые id тех секунд, для которых импорт ещё не выдал id."""
     taken: set[str] = set()
     for base in {entry_id_base(entry.recorded_at) for entry in entries if entry.id is None}:
         rows = await session.scalars(
@@ -92,6 +104,7 @@ async def taken_ids_for(session: AsyncSession, entries: list[EntryIn]) -> set[st
 
 
 async def match_existing_ids(session: AsyncSession, entries: list[EntryIn]) -> None:
+    """Для записи без id ищет уже сохранённую с тем же временем, названием, типом и калориями, чтобы повторный импорт обновил её, а не создал дубль."""
     claimed = {entry.id for entry in entries if entry.id}
     for entry in entries:
         if entry.id is not None:
@@ -104,13 +117,14 @@ async def match_existing_ids(session: AsyncSession, entries: list[EntryIn]) -> N
                 NutritionEntry.calories == entry.calories,
             )
         )
-        twin = next((candidate for candidate in sorted(candidates) if candidate not in claimed), None)
-        if twin is not None:
-            entry.id = twin
-            claimed.add(twin)
+        existing_id = next((candidate for candidate in sorted(candidates) if candidate not in claimed), None)
+        if existing_id is not None:
+            entry.id = existing_id
+            claimed.add(existing_id)
 
 
 async def upsert_entry(session: AsyncSession, entry: EntryIn, raw: dict) -> None:
+    """Пишет запись или обновляет её по id. Так импорт и восстановление остаются идемпотентными."""
     values = {"id": entry.id, **{field: getattr(entry, field) for field in ENTRY_FIELDS}}
     values["raw_json"] = raw
     values["created_at"] = now_tz()
@@ -124,17 +138,19 @@ async def upsert_entry(session: AsyncSession, entry: EntryIn, raw: dict) -> None
 
 
 async def water_extra(session: AsyncSession, day: date) -> int:
+    """Миллилитры, долитые кнопками за день. Входят в гидратацию дашборда."""
     row = await session.get(WaterLog, day)
     return row.extra_ml if row else 0
 
 
 async def water_between(session: AsyncSession, start: date, end: date) -> dict[date, int]:
+    """Долитая вода по дням диапазона, для графика гидратации."""
     rows = await session.scalars(select(WaterLog).where(WaterLog.day >= start, WaterLog.day <= end))
     return {row.day: row.extra_ml for row in rows}
 
 
 async def add_water(session: AsyncSession, day: date, delta_ml: int) -> None:
-    """One atomic statement, so two quick taps can't both try to create the day's row."""
+    """Меняет долитую воду одним запросом, чтобы два быстрых нажатия не спорили за создание строки дня."""
     statement = pg_insert(WaterLog).values(day=day, extra_ml=max(0, delta_ml), updated_at=now_tz())
     await session.execute(
         statement.on_conflict_do_update(
@@ -146,17 +162,19 @@ async def add_water(session: AsyncSession, day: date, delta_ml: int) -> None:
 
 
 async def weight_on(session: AsyncSession, day: date) -> float | None:
+    """Вес, записанный в этот день, или пусто. Нужен дневному зеркалу."""
     row = await session.get(WeightLog, day)
     return row.weight_kg if row else None
 
 
 async def all_weights(session: AsyncSession) -> list[WeightLog]:
+    """Все замеры по датам. Нужны графику веса и поиску последнего замера."""
     rows = await session.scalars(select(WeightLog).order_by(WeightLog.day))
     return list(rows)
 
 
 async def sync_current_weight(session: AsyncSession) -> bool:
-    """Takes the latest weigh-in and recomputes the norms from it; True when the norms changed."""
+    """Берёт последний замер веса и пересчитывает нормы. True, если нормы изменились."""
     latest = await session.scalar(select(WeightLog).order_by(WeightLog.day.desc()).limit(1))
     settings = await ensure_settings(session)
     if latest is not None:
@@ -167,11 +185,13 @@ async def sync_current_weight(session: AsyncSession) -> bool:
 
 
 async def all_presets(session: AsyncSession) -> list[Preset]:
+    """Сохранённые пресеты, новые сверху. Нужны списку пресетов и бэкапу."""
     rows = await session.scalars(select(Preset).order_by(Preset.created_at.desc(), Preset.id.desc()))
     return list(rows)
 
 
 async def dates_with_data(session: AsyncSession) -> set[date]:
+    """Дни, где есть еда, долитая вода или вес. Только их имеет смысл класть в зеркало."""
     days = set(await session.scalars(select(NutritionEntry.consumed_date).distinct()))
     days.update(await session.scalars(select(WaterLog.day)))
     days.update(await session.scalars(select(WeightLog.day)))
@@ -179,6 +199,7 @@ async def dates_with_data(session: AsyncSession) -> set[date]:
 
 
 async def add_log(session: AsyncSession, sync_type: str, status: str, items_processed: int, details: str) -> None:
+    """Пишет итог импорта или бэкапа в историю операций."""
     session.add(
         SyncLog(
             sync_type=sync_type,
@@ -192,6 +213,7 @@ async def add_log(session: AsyncSession, sync_type: str, status: str, items_proc
 
 
 async def latest_log(session: AsyncSession, sync_types: list[str]) -> SyncLog | None:
+    """Последняя операция из указанных типов. Нужна плитке состояния бэкапа."""
     return await session.scalar(
         select(SyncLog)
         .where(SyncLog.sync_type.in_(sync_types))
@@ -201,5 +223,6 @@ async def latest_log(session: AsyncSession, sync_types: list[str]) -> SyncLog | 
 
 
 async def recent_logs(session: AsyncSession, limit: int = 5) -> list[SyncLog]:
+    """Последние операции для короткой истории в настройках."""
     rows = await session.scalars(select(SyncLog).order_by(SyncLog.created_at.desc(), SyncLog.id.desc()).limit(limit))
     return list(rows)

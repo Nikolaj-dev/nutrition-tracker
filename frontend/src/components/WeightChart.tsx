@@ -11,6 +11,7 @@ const STEPS = [0.2, 0.5, 1, 2, 5, 10];
 
 type Props = { entries: Weight[]; mode: "cal" | "dyn"; selected: string; onSelect: (day: string) => void };
 
+/** niceTicks — ровные деления оси Y. Подбирает шаг из STEPS так, чтобы на графике было около пяти линий. */
 function niceTicks(min: number, max: number): number[] {
   const step = STEPS.find((candidate) => (max - min) / candidate <= 5) ?? 10;
   const ticks: number[] = [];
@@ -18,21 +19,24 @@ function niceTicks(min: number, max: number): number[] {
   return ticks;
 }
 
+/** movingAverage — среднее веса за 7 дней, заканчивающихся датой каждой точки. Нужно для пунктира на графике. */
 function movingAverage(entries: Weight[]): number[] {
   return entries.map((entry) => {
-    const end = Date.parse(entry.date);
-    const window = entries.filter((other) => {
+    const windowEnd = Date.parse(entry.date);
+    const recent = entries.filter((other) => {
       const time = Date.parse(other.date);
-      return time <= end && time > end - AVG_WINDOW_DAYS * DAY_MS;
+      return time <= windowEnd && time > windowEnd - AVG_WINDOW_DAYS * DAY_MS;
     });
-    return window.reduce((sum, other) => sum + other.weight_kg, 0) / window.length;
+    return recent.reduce((sum, other) => sum + other.weight_kg, 0) / recent.length;
   });
 }
 
+/** shortDate — дата на оси X в виде «17.12». */
 function shortDate(key: string): string {
   return `${key.slice(8, 10)}.${key.slice(5, 7)}`;
 }
 
+/** WeightChart — линия веса на вкладке «Вес»: по календарю или только по замерам, с подписями крайних точек и средним за неделю. */
 export function WeightChart({ entries, mode, selected, onSelect }: Props) {
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
@@ -45,11 +49,13 @@ export function WeightChart({ entries, mode, selected, onSelect }: Props) {
   const first = Date.parse(entries[0].date);
   const spanMs = Math.max(DAY_MS, Date.parse(entries[entries.length - 1].date) - first);
 
+  /** x — горизонталь точки: в режиме dyn равномерно по замерам, иначе по календарным дням. */
   const x = (index: number) => {
     if (entries.length === 1) return PAD.left + plotW / 2;
     if (mode === "dyn") return PAD.left + (index / (entries.length - 1)) * plotW;
     return PAD.left + ((Date.parse(entries[index].date) - first) / spanMs) * plotW;
   };
+  /** y — вертикаль веса на шкале от yMin до yMax. */
   const y = (kg: number) => PAD.top + (1 - (kg - yMin) / (yMax - yMin)) * plotH;
 
   const line = entries.map((entry, index) => `${x(index)},${y(entry.weight_kg)}`).join(" ");

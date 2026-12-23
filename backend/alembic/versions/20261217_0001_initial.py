@@ -19,6 +19,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Создаёт таблицы журнала, настроек и журнала синхронизации."""
     op.create_table(
         "user_settings",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -57,6 +58,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Удаляет таблицы первой схемы."""
     op.drop_table("sync_logs")
     op.drop_index("ix_nutrition_entries_consumed_date", table_name="nutrition_entries")
     op.drop_table("nutrition_entries")

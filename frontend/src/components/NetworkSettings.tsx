@@ -4,15 +4,18 @@ import type { NetworkState, ServiceCheck } from "../types";
 
 type Props = { net: NetworkState | null; setNet: (net: NetworkState) => void; toast: (message: string) => void; onChanged: () => void };
 
+/** health — класс строки сервиса: выключен, работает или не отвечает. */
 function health(check: ServiceCheck): string {
   return check.ok === null ? "off" : check.ok ? "ok" : "error";
 }
 
+/** networkHint — подпись панели «Сеть»: включён ли прокси Vercel. */
 export function networkHint(net: NetworkState | null): string {
   if (!net) return "—";
   return net.use_proxy ? "прокси Vercel включён" : "напрямую, без прокси";
 }
 
+/** servicesHint — сводка проверки внешних сервисов для шапки панели. Перечисляет неотвечающих и сколько выключено. */
 export function servicesHint(services: ServiceCheck[] | null, checking: boolean): string {
   if (checking && !services) return "проверяю…";
   if (!services) return "не проверялись";
@@ -23,6 +26,7 @@ export function servicesHint(services: ServiceCheck[] | null, checking: boolean)
   return off ? `${base} · не используются: ${off}` : base;
 }
 
+/** ServiceList — список внешних сервисов со статусом, откликом и тем, без чего приложение обойдётся. */
 export function ServiceList({ services, checking, onCheck }: { services: ServiceCheck[] | null; checking: boolean; onCheck: () => void }) {
   return (
     <>
@@ -55,9 +59,11 @@ export function ServiceList({ services, checking, onCheck }: { services: Service
   );
 }
 
+/** NetworkSettings — переключатель прокси Vercel для Gemini и Telegram, плюс предупреждение если режим не настроен на сервере. */
 export function NetworkSettings({ net, setNet, toast, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
 
+  /** toggleProxy — меняет режим на сервере и просит заново проверить сервисы. */
   async function toggleProxy() {
     if (!net) return;
     setBusy(true);

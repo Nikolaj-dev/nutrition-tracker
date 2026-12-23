@@ -20,7 +20,7 @@ const CRITICAL_SHORTFALL = 0.7;
 
 const RING_SEGMENTS = 72;
 
-/** [start, length] fractions of the circle up to the progress, so each piece can take its own colour. */
+/** ringSegments — куски кольца HP: доли [начало, длина] круга до текущего прогресса, чтобы каждый кусок красился своим цветом. */
 function ringSegments(ratio: number): [number, number][] {
   const end = Math.max(0, Math.min(1, ratio));
   const step = 1 / RING_SEGMENTS;
@@ -33,6 +33,7 @@ type SheetState = { kind: "preset" } | { kind: "manual" } | { kind: "edit"; entr
 type Props = Shared & { addIntent: boolean; clearAddIntent: () => void };
 type Badge = "ok" | "alert" | null;
 
+/** toEntryDraft — черновик API из формы питания на выбранный день. Собирает ISO-время и копирует КБЖУ. */
 function toEntryDraft(value: Nutrition, day: string): EntryDraft {
   return {
     recorded_at: zonedIso(day, value.time),
@@ -51,6 +52,7 @@ function toEntryDraft(value: Nutrition, day: string): EntryDraft {
   };
 }
 
+/** withoutEntry — день без записи, которую сейчас удаляют: вычитает HP, БЖУ и воду, чтобы экран сразу обновился. */
 function withoutEntry(data: Dashboard, entry: Entry | undefined): Dashboard {
   if (!entry) return data;
   const liquid = entry.water_ml ?? 0;
@@ -68,6 +70,7 @@ function withoutEntry(data: Dashboard, entry: Entry | undefined): Dashboard {
   };
 }
 
+/** JournalTab — главный экран дня: кольцо HP, вода, БЖУ, список провизии и шторки добавления. */
 export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDelete, addIntent, clearAddIntent }: Props) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
@@ -77,6 +80,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   const previous = useRef<{ date: string; hp: number } | null>(null);
   const requestId = useRef(0);
 
+  /** show — кладёт день на экран; если HP выросло в тот же день, запускает вспышку «лечения». */
   function show(next: Dashboard) {
     const before = previous.current;
     if (before && before.date === next.date && next.eaten_calories > before.hp) {
@@ -88,6 +92,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     announce(unlockedCount(next.best_streak));
   }
 
+  /** announce — тост о новой ачивке и запись увиденного рекорда в localStorage. В DEV молчит. */
   function announce(unlocked: number) {
     if (isDevMode()) return;
     const seen = localStorage.getItem(SEEN_KEY);
@@ -95,21 +100,23 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     if (seen === null || unlocked > Number(seen)) localStorage.setItem(SEEN_KEY, String(unlocked));
   }
 
+  /** load — дашборд выбранного дня; устаревший ответ (сменили дату) отбрасывает по номеру запроса. */
   async function load(selected = date) {
-    const id = ++requestId.current;
+    const requestSeq = ++requestId.current;
     try {
       const next = await api.dashboard(selected);
-      if (id === requestId.current) {
+      if (requestSeq === requestId.current) {
         setError("");
         show(next);
       }
     } catch (reason) {
-      if (id === requestId.current) setError(messageOf(reason, "Не удалось загрузить день"));
+      if (requestSeq === requestId.current) setError(messageOf(reason, "Не удалось загрузить день"));
     }
   }
 
   useEffect(() => {
     void load(date);
+    /** reload — после досылки офлайн-очереди заново читает выбранный день. */
     const reload = () => void load(date);
     window.addEventListener(SYNCED_EVENT, reload);
     return () => window.removeEventListener(SYNCED_EVENT, reload);
@@ -121,6 +128,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     clearAddIntent();
   }, [addIntent]);
 
+  /** changeWater — ±300 мл ручной гидратации за день и тост с дельтой. */
   async function changeWater(delta: number) {
     try {
       show(await api.water(date, delta));
@@ -130,6 +138,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     }
   }
 
+  /** addManual — создаёт запись из формы «Вручную» и перезагружает день. */
   async function addManual(value: Nutrition) {
     await api.createEntry(toEntryDraft(value, date));
     setSheet(null);
@@ -137,6 +146,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     await load(date);
   }
 
+  /** saveEdit — сохраняет правку существующей записи. */
   async function saveEdit(entry: Entry, value: Nutrition) {
     await api.updateEntry(entry.id, toEntryDraft(value, date));
     setSheet(null);
@@ -144,6 +154,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     await load(date);
   }
 
+  /** applyPreset — добавляет выбранный пресет в журнал этого дня. */
   async function applyPreset(preset: Preset) {
     try {
       await api.applyPreset(preset.id, date);
@@ -155,6 +166,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     }
   }
 
+  /** addFood — добавляет продукт из истории журнала в текущий день. */
   async function addFood(food: JournalFood) {
     try {
       await api.createEntry(entryFromFood(food, date));
@@ -166,6 +178,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     }
   }
 
+  /** remove — прячет запись и даёт 5 с на отмену, затем удаляет на сервере. */
   function remove(entry: Entry) {
     setSheet(null);
     setHiddenId(entry.id);
@@ -181,6 +194,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   }
 
   const isToday = date === todayKey();
+  /** header — шапка журнала: дата, стрик и переход в настройки. */
   const header = (
     <header className="header">
       <div>
@@ -209,36 +223,38 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
     );
   }
 
-  const view = withoutEntry(data, data.entries.find((entry) => entry.id === hiddenId));
-  const goals = view.targets;
-  const kcal = goals.daily_calorie_target;
-  const kcalMin = goals.calorie_corridor_min;
-  const hp = view.eaten_calories;
-  const ratio = kcal > 0 ? hp / kcal : 0;
-  const color = balanceColor(hp, kcal, kcalMin);
-  const corridorStart = kcal > 0 ? Math.min(1, kcalMin / kcal) : 1;
+  const visibleDay = withoutEntry(data, data.entries.find((entry) => entry.id === hiddenId));
+  const goals = visibleDay.targets;
+  const calorieLimit = goals.daily_calorie_target;
+  const corridorMin = goals.calorie_corridor_min;
+  const eatenHp = visibleDay.eaten_calories;
+  const ratio = calorieLimit > 0 ? eatenHp / calorieLimit : 0;
+  const color = balanceColor(eatenHp, calorieLimit, corridorMin);
+  const corridorStart = calorieLimit > 0 ? Math.min(1, corridorMin / calorieLimit) : 1;
   const corridorAngle = corridorStart * 2 * Math.PI;
-  const water = view.liquid_ml;
+  const water = visibleDay.liquid_ml;
   const waterGoal = goals.daily_water_target_ml;
   const waterPct = waterGoal > 0 ? Math.round((water / waterGoal) * 100) : 0;
-  const unlocked = unlockedCount(view.best_streak);
-  const upcoming = view.streak < ACHIEVEMENT_COUNT ? achievement(view.streak + 1) : null;
+  const unlocked = unlockedCount(visibleDay.best_streak);
+  const upcoming = visibleDay.streak < ACHIEVEMENT_COUNT ? achievement(visibleDay.streak + 1) : null;
   const dayClosed = date < todayKey() || (isToday && Number(nowTimeInZone().slice(0, 2)) >= DAY_CLOSES_AT_HOUR);
 
-  let pill = `До нормы: ${ru(Math.max(0, kcalMin - hp))} HP`;
-  if (hp > kcal) pill = `Перебор: +${ru(hp - kcal)} HP`;
-  else if (hp >= kcalMin) pill = "✨ Баланс в норме";
+  let statusText = `До нормы: ${ru(Math.max(0, corridorMin - eatenHp))} HP`;
+  if (eatenHp > calorieLimit) statusText = `Перебор: +${ru(eatenHp - calorieLimit)} HP`;
+  else if (eatenHp >= corridorMin) statusText = "✨ Баланс в норме";
 
-  const limitBadge = (val: number, goal: number): Badge => (goal > 0 && val > goal ? "alert" : null);
-  const minimumBadge = (val: number, goal: number): Badge => {
-    if (goal <= 0 || val >= goal) return "ok";
-    return dayClosed && val < goal * CRITICAL_SHORTFALL ? "alert" : null;
+  /** limitBadge — «!» если жиры или углеводы уже выше цели. */
+  const limitBadge = (amount: number, goal: number): Badge => (goal > 0 && amount > goal ? "alert" : null);
+  /** minimumBadge — галочка, если белок/клетчатка набраны; после 21:00 при сильном недоборе ставит «!». */
+  const minimumBadge = (amount: number, goal: number): Badge => {
+    if (goal <= 0 || amount >= goal) return "ok";
+    return dayClosed && amount < goal * CRITICAL_SHORTFALL ? "alert" : null;
   };
   const attrs = [
-    { label: "Белки", val: view.protein, goal: goals.protein_target_g, color: "var(--protein)", badge: minimumBadge(view.protein, goals.protein_target_g) },
-    { label: "Жиры", val: view.fat, goal: goals.fat_target_g, color: "var(--fat)", badge: limitBadge(view.fat, goals.fat_target_g) },
-    { label: "Углеводы", val: view.carbs, goal: goals.carbs_target_g, color: "var(--carb)", badge: limitBadge(view.carbs, goals.carbs_target_g) },
-    { label: "Клетчатка", val: view.fiber, goal: goals.fiber_target_g, color: "var(--fiber)", badge: minimumBadge(view.fiber, goals.fiber_target_g) },
+    { label: "Белки", amount: visibleDay.protein, goal: goals.protein_target_g, color: "var(--protein)", badge: minimumBadge(visibleDay.protein, goals.protein_target_g) },
+    { label: "Жиры", amount: visibleDay.fat, goal: goals.fat_target_g, color: "var(--fat)", badge: limitBadge(visibleDay.fat, goals.fat_target_g) },
+    { label: "Углеводы", amount: visibleDay.carbs, goal: goals.carbs_target_g, color: "var(--carb)", badge: limitBadge(visibleDay.carbs, goals.carbs_target_g) },
+    { label: "Клетчатка", amount: visibleDay.fiber, goal: goals.fiber_target_g, color: "var(--fiber)", badge: minimumBadge(visibleDay.fiber, goals.fiber_target_g) },
   ];
 
   return (
@@ -266,7 +282,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
               transform="rotate(-90 90 90)"
               strokeDasharray={`0 ${CIRC * corridorStart} ${CIRC * (1 - corridorStart)} ${CIRC}`}
             />
-            {hp > kcal ? (
+            {eatenHp > calorieLimit ? (
               <circle cx="90" cy="90" r={R} fill="none" stroke={OVER_COLOR} strokeWidth="8" />
             ) : (
               ringSegments(ratio).map(([start, length]) => (
@@ -296,16 +312,16 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
           </svg>
           <div className="orb-center">
             <div className="hp-tag">ТЕКУЩЕЕ HP</div>
-            <div className="hp-number" style={{ color }}>{ru(hp)}</div>
-            <div className="hp-sub">из {ru(kcal)} HP</div>
-            <div className="hp-dev">±{ru(view.calories_dev)}</div>
+            <div className="hp-number" style={{ color }}>{ru(eatenHp)}</div>
+            <div className="hp-sub">из {ru(calorieLimit)} HP</div>
+            <div className="hp-dev">±{ru(visibleDay.calories_dev)}</div>
           </div>
         </div>
 
-        <div className="status-pill">{pill}</div>
+        <div className="status-pill">{statusText}</div>
         <div className="ring-legend">
-          <span><i className="legend-swatch corridor" />коридор {ru(kcalMin)}–{ru(kcal)} HP</span>
-          <span>погрешность ±{ru(view.calories_dev)} HP</span>
+          <span><i className="legend-swatch corridor" />коридор {ru(corridorMin)}–{ru(calorieLimit)} HP</span>
+          <span>погрешность ±{ru(visibleDay.calories_dev)} HP</span>
         </div>
 
         <div className="water-box">
@@ -323,14 +339,14 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
             <span>{waterPct}%</span>
           </div>
           <div className="water-btns">
-            <button type="button" className="w-btn" disabled={view.water_extra_ml <= 0} onClick={() => void changeWater(-WATER_STEP)}>
+            <button type="button" className="w-btn" disabled={visibleDay.water_extra_ml <= 0} onClick={() => void changeWater(-WATER_STEP)}>
               −{WATER_STEP} мл
             </button>
             <button type="button" className="w-btn" onClick={() => void changeWater(WATER_STEP)}>
               +{WATER_STEP} мл
             </button>
           </div>
-          {view.drinks_ml > 0 && <div className="water-note">из напитков и еды: {ru(view.drinks_ml)} мл, налито вручную: {ru(view.water_extra_ml)} мл</div>}
+          {visibleDay.drinks_ml > 0 && <div className="water-note">из напитков и еды: {ru(visibleDay.drinks_ml)} мл, налито вручную: {ru(visibleDay.water_extra_ml)} мл</div>}
         </div>
       </div>
 
@@ -342,13 +358,13 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
               {attr.badge && <span className={`attr-badge ${attr.badge}`}>{attr.badge === "ok" ? "✓" : "!"}</span>}
             </div>
             <div className="attr-val">
-              {ru(attr.val)} <span>/ {attr.goal} г</span>
+              {ru(attr.amount)} <span>/ {attr.goal} г</span>
             </div>
             <div className="attr-bar">
               <div
                 className="attr-fill"
                 style={{
-                  width: `${attr.goal > 0 ? Math.min(100, (attr.val / attr.goal) * 100) : 0}%`,
+                  width: `${attr.goal > 0 ? Math.min(100, (attr.amount / attr.goal) * 100) : 0}%`,
                   background: attr.badge === "alert" ? "var(--danger)" : attr.color,
                 }}
               />
@@ -362,7 +378,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
           <div className="ach-strip-title">🏆 Ачивки баланса · {unlocked} из {ACHIEVEMENT_COUNT}</div>
           <div className="ach-strip-sub">
             {upcoming ? `Следующая: ${upcoming.title} — ${upcoming.desc}` : "Все 365 дней открыты"}
-            {view.best_streak > view.streak ? ` • рекорд ${daysLabel(view.best_streak)}` : ""}
+            {visibleDay.best_streak > visibleDay.streak ? ` • рекорд ${daysLabel(visibleDay.best_streak)}` : ""}
           </div>
         </div>
         <span style={{ color: "var(--gold)", fontSize: 12 }}>Открыть ›</span>
@@ -383,12 +399,12 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
         </button>
       </div>
       <div className="card-list">
-        {view.entries.length === 0 && (
+        {visibleDay.entries.length === 0 && (
           <div className="item-card">
             <div className="item-meta">Записей за этот день нет</div>
           </div>
         )}
-        {view.entries.map((entry) => (
+        {visibleDay.entries.map((entry) => (
           <button
             key={entry.id}
             type="button"
@@ -444,6 +460,7 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
 
 type PickerProps = { onClose: () => void; onPick: (preset: Preset) => void; onPickFood: (food: JournalFood) => void; onManage: () => void };
 
+/** PresetPicker — шторка «Добавить из пресетов»: поиск по своим пресетам и продуктам журнала. */
 function PresetPicker({ onClose, onPick, onPickFood, onManage }: PickerProps) {
   const [presets, setPresets] = useState<Preset[] | null>(null);
   const [foods, setFoods] = useState<JournalFood[]>([]);
@@ -461,11 +478,15 @@ function PresetPicker({ onClose, onPick, onPickFood, onManage }: PickerProps) {
   }, []);
 
   const needle = query.trim().toLowerCase();
+  /** matches — имя содержит поисковую строку без учёта регистра. */
   const matches = (name: string) => name.toLowerCase().includes(needle);
+  /** shownPresets — пресеты, чьё название подходит под поиск в шторке добавления. */
   const shownPresets = (presets ?? []).filter((preset) => matches(preset.name));
+  /** shownFoods — продукты из журнала, чьё название подходит под тот же поиск. */
   const shownFoods = foods.filter((food) => matches(food.name));
   const nothing = presets !== null && presets.length === 0 && foods.length === 0;
 
+  /** row — карточка пресета или продукта в списке выбора. */
   const row = (key: string, food: PresetDraft, onClick: () => void, note?: string) => (
     <button key={key} type="button" className="item-card tappable" onClick={onClick}>
       <ProductThumb name={food.name} type={food.entry_type} />
