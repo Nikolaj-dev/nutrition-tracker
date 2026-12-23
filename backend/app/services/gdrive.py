@@ -1,4 +1,7 @@
+"""Копия дней на Google Drive: папки месяца и недели, документы бэкапа и инбокс заметок Gemini."""
+
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -28,11 +31,13 @@ INBOX_LIMIT = 50
 
 
 class DriveError(RuntimeError):
-    pass
+    """Ошибка Google Drive: нет токена, отказ API или битый файл."""
 
 
 @dataclass
 class InboxFile:
+    """Заметка из инбокса Drive, которую ещё нужно разобрать и записать в журнал."""
+
     id: str
     name: str
     version: str
@@ -41,7 +46,7 @@ class InboxFile:
 
 
 def inbox_payload(text: str, require_marker: bool) -> str | None:
-    """The JSON part of an inbox note; docs found by search must carry the marker on a line of its own."""
+    """Достаёт JSON из заметки инбокса. Документ, найденный поиском, должен содержать отдельную строку-маркер."""
     lines = text.lstrip("\ufeff").splitlines()
     for index, line in enumerate(lines):
         if line.strip(" \t*#`_>").upper() == INBOX_MARKER:
@@ -50,11 +55,12 @@ def inbox_payload(text: str, require_marker: bool) -> str | None:
 
 
 def day_path(day: date) -> tuple[str, str, str]:
-    """Month folder (by the week's start), week folder, file name — as in the original backup layout."""
+    """Папка месяца по началу недели, папка недели и имя файла дня."""
     return month_cluster(day), week_cluster(day), f"{day.isoformat()}.json"
 
 
 def day_from_name(name: str) -> date | None:
+    """Дата из имени файла дня. Нужна при чтении бэкапа, чужие имена пропускаются."""
     if not name.endswith(".json"):
         return None
     try:
@@ -64,7 +70,10 @@ def day_from_name(name: str) -> date | None:
 
 
 class DriveClient:
+    """Ходит в Drive по refresh-токену: пишет зеркала, читает их обратно и забирает инбокс."""
+
     def __init__(self, token_path: str, root_id: str) -> None:
+        """Запоминает путь к токену и корневую папку бэкапов."""
         self.token_path = token_path
         self.root_id = root_id
         self._access = ""
@@ -72,6 +81,7 @@ class DriveClient:
         self._folders: dict[tuple[str, str], str] = {}
 
     async def _token(self, client: httpx.AsyncClient) -> str:
+        """Возвращает действующий access token и обновляет его заранее, до истечения."""
         if self._access and time.time() < self._expires_at - 60:
             return self._access
         try:
@@ -97,6 +107,7 @@ class DriveClient:
         return self._access
 
     async def _call(self, client: httpx.AsyncClient, method: str, url: str, **kwargs) -> httpx.Response:
+        """Делает запрос к Drive и один раз повторяет его, если токен успел протухнуть."""
         for attempt in range(2):
             headers = {**kwargs.pop("headers", {}), "Authorization": f"Bearer {await self._token(client)}"}
             response = await client.request(method, url, headers=headers, **kwargs)
@@ -109,12 +120,13 @@ class DriveClient:
         raise DriveError("Drive отклонил токен")
 
     async def ping(self, timeout: httpx.Timeout) -> str:
-        """Reads the backups folder's name: proves the network path, the token and access to the folder."""
+        """Читает имя папки бэкапов и так проверяет сеть, токен и доступ."""
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await self._call(client, "GET", f"{API}/{self.root_id}", params={"fields": "name"})
         return str(response.json().get("name") or "")
 
     async def _find(self, client: httpx.AsyncClient, parent: str, name: str, folder: bool) -> str | None:
+        """Ищет в папке файл или подпапку с точным именем."""
         kind = f"mimeType = '{FOLDER}'" if folder else f"mimeType != '{FOLDER}'"
         query = f"'{parent}' in parents and name = '{name}' and {kind} and trashed = false"
         response = await self._call(client, "GET", API, params={"q": query, "fields": "files(id)", "pageSize": 1})
@@ -122,6 +134,7 @@ class DriveClient:
         return files[0]["id"] if files else None
 
     async def _folder(self, client: httpx.AsyncClient, parent: str, name: str) -> str:
+        """Находит или создаёт подпапку и запоминает её id, чтобы не спрашивать Drive повторно."""
         key = (parent, name)
         if key not in self._folders:
             found = await self._find(client, parent, name, folder=True)
@@ -132,6 +145,7 @@ class DriveClient:
         return self._folders[key]
 
     async def _put_json(self, client: httpx.AsyncClient, parent: str, name: str, payload) -> None:
+        """Пишет JSON: обновляет существующий файл или создаёт новый."""
         content = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
         existing = await self._find(client, parent, name, folder=False)
         if existing:
@@ -148,11 +162,13 @@ class DriveClient:
         )
 
     async def _delete(self, client: httpx.AsyncClient, parent: str, name: str) -> None:
+        """Удаляет файл дня, если в этом дне больше нечего хранить."""
         existing = await self._find(client, parent, name, folder=False)
         if existing:
             await self._call(client, "DELETE", f"{API}/{existing}")
 
     async def _list(self, client: httpx.AsyncClient, parent: str) -> list[dict]:
+        """Собирает всё содержимое папки, перелистывая страницы ответа."""
         files: list[dict] = []
         page = None
         while True:
@@ -166,7 +182,7 @@ class DriveClient:
                 return files
 
     async def fetch_all(self) -> tuple[dict[date, dict], dict]:
-        """Reads every day file and the shared documents back from the month/week tree."""
+        """Читает все файлы дней и общие документы из дерева месяца и недели."""
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             day_ids: dict[date, str] = {}
             document_ids: dict[str, str] = {}
@@ -178,13 +194,14 @@ class DriveClient:
                 for week in await self._list(client, item["id"]):
                     if week["mimeType"] != FOLDER:
                         continue
-                    for file in await self._list(client, week["id"]):
-                        day = day_from_name(file["name"])
+                    for day_file in await self._list(client, week["id"]):
+                        day = day_from_name(day_file["name"])
                         if day is not None:
-                            day_ids[day] = file["id"]
+                            day_ids[day] = day_file["id"]
             gate = asyncio.Semaphore(DOWNLOAD_CONCURRENCY)
 
             async def download(file_id: str):
+                """Скачивает один файл бэкапа и требует, чтобы это был JSON."""
                 async with gate:
                     response = await self._call(client, "GET", f"{API}/{file_id}", params={"alt": "media"})
                     try:
@@ -197,7 +214,7 @@ class DriveClient:
         return dict(zip(day_ids, day_payloads)), documents
 
     async def inbox(self) -> list[InboxFile]:
-        """Notes waiting for import: anything in the «AnemoBook Inbox» folder plus Google Docs anywhere that carry the marker."""
+        """Заметки для импорта: всё из папки инбокса и Google Docs с маркером в любом месте Drive."""
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             folder = await self._folder(client, "root", INBOX_FOLDER)
             queries = (
@@ -225,10 +242,12 @@ class DriveClient:
             return notes
 
     async def trash(self, file_id: str) -> None:
+        """Кладёт разобранную заметку инбокса в корзину, чтобы не импортировать её снова."""
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             await self._call(client, "PATCH", f"{API}/{file_id}", params={"fields": "id"}, json={"trashed": True})
 
     async def sync(self, days: dict[date, dict | None], documents: dict) -> int:
+        """Записывает изменённые дни и общие документы. Пустой день удаляет с Drive."""
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             written = 0
             for day, payload in sorted(days.items()):
@@ -246,6 +265,8 @@ class DriveClient:
 
 @dataclass
 class DriveStatus:
+    """Что настройки показывают про Drive: включён ли он, последняя удача, ошибка и очередь."""
+
     enabled: bool
     last_success_at: datetime | None = None
     last_error: str = ""
@@ -254,9 +275,10 @@ class DriveStatus:
 
 
 class DriveBackup:
-    """Uploads mirrors in the background so slow Drive calls never delay API responses."""
+    """Выгружает зеркала в фоне, чтобы медленный Drive не задерживал ответы API."""
 
     def __init__(self) -> None:
+        """Включает Drive, только если задана папка и на диске лежит токен."""
         settings = get_settings()
         self.enabled = bool(settings.gdrive_backups_folder_id) and Path(settings.google_token_path).is_file()
         self.client = DriveClient(settings.google_token_path, settings.gdrive_backups_folder_id) if self.enabled else None
@@ -267,20 +289,26 @@ class DriveBackup:
         self._task: asyncio.Task | None = None
 
     def start(self) -> None:
+        """Запускает фоновую выгрузку. Медленный Drive не должен задерживать ответы API."""
         if self.enabled and self._task is None:
             self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
+        """Останавливает фоновую выгрузку при выключении сервера."""
         if self._task:
             self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
             self._task = None
 
     async def fetch_all(self) -> tuple[dict[date, dict], dict]:
+        """Читает все дни и документы с Drive для восстановления."""
         if not self.enabled:
             raise DriveError("Google Drive не настроен на сервере")
         return await self.client.fetch_all()
 
     def enqueue(self, days: dict[date, dict | None], documents: dict) -> None:
+        """Кладёт дни в очередь на выгрузку. Повтор того же дня заменяет предыдущую версию."""
         if not self.enabled:
             return
         self._days.update(days)
@@ -289,6 +317,7 @@ class DriveBackup:
         self._wake.set()
 
     async def _run(self) -> None:
+        """Ждёт очередь и выгружает её. При ошибке возвращает дни обратно и пробует позже."""
         while True:
             await self._wake.wait()
             self._wake.clear()

@@ -19,10 +19,12 @@ type Props = {
   toast: (message: string) => void;
 };
 
+/** words — значимые слова названия продукта (длиннее двух букв, ё=е). Нужны, чтобы похожие дубли всплывали в списке слияния. */
 function words(name: string): Set<string> {
   return new Set(name.toLowerCase().replace(/ё/g, "е").split(/[^\p{L}\p{N}%]+/u).filter((word) => word.length > 2));
 }
 
+/** ProductSheet — карточка продукта из журнала: фото, переименование, слияние дублей и закрепление как пресет. */
 export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [name, setName] = useState(food.name);
@@ -30,6 +32,7 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
 
+  /** load — каталог продуктов с сервера; ошибку показывает тостом. */
   async function load() {
     try {
       setProducts((await api.products()).products);
@@ -45,14 +48,16 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
   const product = products?.find((item) => item.name === food.name) ?? null;
   const others = useMemo(() => {
     if (!products || !product) return [];
-    const mine = words(product.name);
-    const similar = (item: Product) => [...words(item.name)].some((word) => mine.has(word));
+    const currentWords = words(product.name);
+    /** similar — есть ли общее слово в названиях, чтобы дубли шли выше остальных. */
+    const similar = (item: Product) => [...words(item.name)].some((word) => currentWords.has(word));
     const needle = query.trim().toLowerCase();
     return products
       .filter((item) => item.id !== product.id && (!needle || item.name.toLowerCase().includes(needle)))
       .sort((a, b) => Number(similar(b)) - Number(similar(a)) || b.uses - a.uses);
   }, [products, product, query]);
 
+  /** run — общая обёртка действий карточки: ставит busy, показывает тост успеха или ошибки. */
   async function run(label: string, action: () => Promise<string | void>) {
     setBusy(label);
     try {
@@ -65,6 +70,7 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
     }
   }
 
+  /** upload — своё фото продукта: сжимает выбранный файл, шлёт JPEG и обновляет миниатюры. */
   const upload = (files: FileList | null) =>
     run("upload", async () => {
       const file = files?.[0];
@@ -76,6 +82,7 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
       return "Фото сохранено";
     });
 
+  /** search — просит сервер подобрать иконку через Gemini и перезагружает каталог. */
   const search = () =>
     run("search", async () => {
       const result = await api.productPhotoSearch(food.name);
@@ -84,6 +91,7 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
       return result.found ? "Картинка подобрана" : "Gemini сейчас недоступен — попробуйте позже";
     });
 
+  /** removePhoto — убирает картинку продукта и обновляет миниатюры. */
   const removePhoto = () =>
     run("delete", async () => {
       await api.productPhotoDelete(food.name);
@@ -92,6 +100,7 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
       return "Фото удалено";
     });
 
+  /** rename — сохраняет новое имя продукта; записи журнала обновляет сервер. */
   const rename = () =>
     run("rename", async () => {
       if (!product) return;
@@ -99,6 +108,7 @@ export function ProductSheet({ food, onClose, onPin, onChanged, toast }: Props) 
       onChanged(`Переименовано в «${result.name}»${result.days ? `, записей обновлено за ${result.days} дн.` : ""}`);
     });
 
+  /** merge — сливает отмеченные дубли в текущий продукт. */
   const merge = () =>
     run("merge", async () => {
       if (!product || picked.length === 0) return;

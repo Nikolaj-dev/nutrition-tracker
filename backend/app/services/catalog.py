@@ -1,3 +1,8 @@
+"""Каталог продуктов: одно название на продукт, синонимы и картинки.
+
+Любая новая запись проходит через каталог, поэтому журнал не плодит разные написания одного продукта.
+"""
+
 import asyncio
 import base64
 import binascii
@@ -21,20 +26,23 @@ changed = asyncio.Event()
 
 
 class CatalogError(ValueError):
-    pass
+    """Ошибка каталога, которую можно показать пользователю: пустое имя или уже существующий продукт."""
 
 
 def name_key(name: str) -> str:
+    """Ключ сравнения названий: без регистра, пунктуации и разницы ё/е."""
     cleaned = "".join(char if char.isalnum() or char == "%" else " " for char in name.lower().replace("ё", "е"))
     return " ".join(cleaned.split())
 
 
 def clean_name(name: str) -> str:
+    """Название для карточки: лишние пробелы убраны, первая буква заглавная."""
     text = " ".join(name.split())[:300]
     return text[:1].upper() + text[1:]
 
 
-async def find(session: AsyncSession, name: str) -> Product | None:
+async def find_product(session: AsyncSession, name: str) -> Product | None:
+    """Карточка по названию или синониму. Нужна, чтобы запись получила каноническое имя."""
     key = name_key(name)
     if not key:
         return None
@@ -42,8 +50,8 @@ async def find(session: AsyncSession, name: str) -> Product | None:
 
 
 async def resolve(session: AsyncSession, name: str, entry_type: str) -> str:
-    """The catalogue name for this product, creating the card on first sight."""
-    product = await find(session, name)
+    """Каноническое название продукта. Если карточки ещё нет, создаёт её."""
+    product = await find_product(session, name)
     if product is not None:
         return product.name
     clean = clean_name(name)
@@ -56,12 +64,12 @@ async def resolve(session: AsyncSession, name: str, entry_type: str) -> str:
         .on_conflict_do_nothing()
     )
     changed.set()
-    product = await find(session, clean)
+    product = await find_product(session, clean)
     return product.name if product else clean
 
 
 async def names(session: AsyncSession) -> list[str]:
-    """Catalogue names, most used first, for the Gemini prompt."""
+    """Названия каталога, чаще встречающиеся сверху. Передаются Gemini, чтобы он писал одно имя на продукт."""
     uses = func.count(NutritionEntry.id)
     rows = await session.execute(
         select(Product.name)
@@ -74,18 +82,18 @@ async def names(session: AsyncSession) -> list[str]:
 
 
 async def sync(session: AsyncSession) -> int:
-    """Creates cards for journal names the catalogue doesn't know yet (after a restore or an import)."""
+    """Заводит карточки для названий журнала, которых ещё нет в каталоге. Нужно после восстановления и импорта."""
     rows = await session.execute(select(NutritionEntry.item_name, func.min(NutritionEntry.entry_type)).group_by(NutritionEntry.item_name))
     created = 0
     for name, entry_type in rows:
-        if await find(session, name) is None:
+        if await find_product(session, name) is None:
             await resolve(session, name, entry_type)
             created += 1
     return created
 
 
 async def rename_entries(session: AsyncSession, keys: set[str], new_name: str) -> set[date]:
-    """Renames journal entries and presets whose name normalises to one of the keys; returns the touched days."""
+    """Переименовывает записи и пресеты, чьё название сводится к одному из ключей. Возвращает затронутые дни для бэкапа."""
     stored = await session.scalars(select(NutritionEntry.item_name).distinct())
     old_names = [name for name in stored if name != new_name and name_key(name) in keys]
     if not old_names:
@@ -109,7 +117,7 @@ async def rename_entries(session: AsyncSession, keys: set[str], new_name: str) -
 
 
 async def merge(session: AsyncSession, target: Product, sources: list[Product]) -> list[date]:
-    """Folds the sources into the target card: entries are renamed, their spellings become aliases."""
+    """Сливает дубли в одну карточку: записи переименовываются, старые написания становятся синонимами."""
     sources = [source for source in sources if source.id != target.id]
     if not sources:
         raise CatalogError("Выберите хотя бы один другой продукт")
@@ -128,11 +136,12 @@ async def merge(session: AsyncSession, target: Product, sources: list[Product]) 
 
 
 async def rename(session: AsyncSession, product: Product, new_name: str) -> list[date]:
+    """Меняет название карточки и всех её записей. Старое название остаётся синонимом."""
     clean = clean_name(new_name)
     key = name_key(clean)
     if not key:
         raise CatalogError("Название не может быть пустым")
-    other = await find(session, clean)
+    other = await find_product(session, clean)
     if other is not None and other.id != product.id:
         raise CatalogError(f"«{other.name}» уже есть в каталоге — объедините продукты вместо переименования")
     keys = {product.key, *product.aliases}
@@ -147,7 +156,7 @@ async def rename(session: AsyncSession, product: Product, new_name: str) -> list
 
 
 def products_document(products: list[Product]) -> list[dict]:
-    """The catalogue for backups: spellings and picture refs (downloaded again on restore); user photos go to their own document."""
+    """Каталог для бэкапа: названия, синонимы и ссылки на иконки. Свои фото лежат в отдельном документе."""
     return [
         {
             "name": product.name,
@@ -165,7 +174,7 @@ MAX_PHOTO_BYTES = 2_000_000
 
 
 async def photos_document(session: AsyncSession) -> list[dict]:
-    """The user's own product photos as base64, kept apart from the catalogue so day pushes stay small."""
+    """Свои фото продуктов в base64. Отдельно от каталога, чтобы зеркало дня не тащило картинки."""
     rows = await session.execute(select(Product.name, Product.image_type, Product.image).where(Product.image_source == "user").order_by(Product.key))
     return [
         {"name": name, "mime_type": mime_type, "data": base64.b64encode(data).decode("ascii")}
@@ -175,6 +184,7 @@ async def photos_document(session: AsyncSession) -> list[dict]:
 
 
 def decode_photo(item) -> tuple[str, str, bytes] | None:
+    """Достаёт фото из документа бэкапа. Битую или слишком большую картинку пропускает."""
     if not isinstance(item, dict) or item.get("mime_type") not in PHOTO_TYPES:
         return None
     try:
@@ -188,6 +198,7 @@ def decode_photo(item) -> tuple[str, str, bytes] | None:
 
 
 async def apply_photos(session: AsyncSession, document) -> int:
+    """Возвращает свои фото на карточки по названию или синониму."""
     if not isinstance(document, list):
         return 0
     restored = 0
@@ -196,7 +207,7 @@ async def apply_photos(session: AsyncSession, document) -> int:
         if photo is None:
             continue
         name, mime_type, data = photo
-        product = await find(session, name)
+        product = await find_product(session, name)
         if product is None:
             continue
         product.image, product.image_type, product.image_source = data, mime_type, "user"
@@ -206,7 +217,7 @@ async def apply_photos(session: AsyncSession, document) -> int:
 
 
 async def apply_document(session: AsyncSession, document) -> int:
-    """Restores cards from a backup; the finder downloads pictures again by their refs, user photos come from apply_photos."""
+    """Восстанавливает карточки из бэкапа. Иконки потом скачиваются заново по ссылке, свои фото кладёт apply_photos."""
     if not isinstance(document, list):
         return 0
     restored = 0

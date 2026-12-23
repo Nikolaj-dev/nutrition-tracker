@@ -15,10 +15,12 @@ const TABS: { id: LogSource; label: string }[] = [
 ];
 const LEVEL_LABEL = { info: "OK", warning: "Внимание", error: "Ошибка" } as const;
 
+/** dayOf — календарный день события в зоне журнала, чтобы сгруппировать список. */
 function dayOf(iso: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 }
 
+/** dayTitle — заголовок группы: «Сегодня», «Вчера» или дата вроде «17 дек». */
 function dayTitle(day: string): string {
   const today = todayKey();
   if (day === today) return "Сегодня";
@@ -26,15 +28,18 @@ function dayTitle(day: string): string {
   return dayMonth(day);
 }
 
+/** duration — длительность запроса: миллисекунды или секунды с одним знаком. */
 function duration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "—";
   return ms < 1000 ? `${ms} мс` : `${ru(ms / 1000, 1)} с`;
 }
 
+/** isLong — длинный или многострочный текст детали лога, его лучше показать в <pre>. */
 function isLong(value: string): boolean {
   return value.length > 140 || value.includes("\n");
 }
 
+/** Value — значение поля лога: строка, вложенный объект, список или прочерк. */
 function Value({ value }: { value: LogValue }) {
   if (Array.isArray(value)) {
     if (value.length === 0) return <span className="log-muted">—</span>;
@@ -51,6 +56,7 @@ function Value({ value }: { value: LogValue }) {
   return isLong(text) ? <pre className="log-code">{text}</pre> : <span>{text}</span>;
 }
 
+/** LogCard — одна запись журнала событий: свёрнутая шапка и раскрываемые детали. */
 function LogCard({ item }: { item: LogItem }) {
   const [open, setOpen] = useState(false);
   const details = item.details;
@@ -90,8 +96,10 @@ function LogCard({ item }: { item: LogItem }) {
   );
 }
 
+/** Summary — шапка источника логов: здоровье, счётчики за сутки и кнопка проверки связи Gemini/прокси. */
 function Summary({ source, page, check, checking, onCheck }: { source: LogSource; page: LogPage; check: ConnectionCheck | null; checking: boolean; onCheck: () => void }) {
-  const s = page.summary;
+  const summary = page.summary;
+  /** stat — ячейка сводки: число и подпись, цвет задаёт тон. */
   const stat = (label: string, value: string, tone = "") => (
     <div className={`log-stat ${tone}`}>
       <span className="log-stat-value">{value}</span>
@@ -99,52 +107,52 @@ function Summary({ source, page, check, checking, onCheck }: { source: LogSource
     </div>
   );
 
-  if (source === "proxy" && s.enabled === false) {
+  if (source === "proxy" && summary.enabled === false) {
     return <div className="log-summary"><div className="log-summary-note">Прокси не используется: сервер обращается к Gemini напрямую.</div></div>;
   }
-  if (source === "gemini" && s.configured === false) {
+  if (source === "gemini" && summary.configured === false) {
     return <div className="log-summary error"><div className="log-summary-note">Gemini не настроен на сервере — задайте GEMINI_PROXY_URL и GEMINI_PROXY_TOKEN.</div></div>;
   }
 
-  const health = s.total === 0 ? "off" : source === "proxy" ? (s.last_ok ? "ok" : "error") : s.errors ? "warn" : "ok";
+  const health = summary.total === 0 ? "off" : source === "proxy" ? (summary.last_ok ? "ok" : "error") : summary.errors ? "warn" : "ok";
   const headline =
     source === "proxy"
-      ? s.total === 0 ? "Запросов ещё не было" : s.last_ok ? "Прокси работает" : "Последний запрос с ошибкой"
+      ? summary.total === 0 ? "Запросов ещё не было" : summary.last_ok ? "Прокси работает" : "Последний запрос с ошибкой"
       : source === "gemini"
-        ? s.total === 0 ? "Запросов за сутки не было" : s.errors ? `Есть ошибки: ${s.errors}` : "Все запросы успешны"
-        : s.errors ? `Ошибок за сутки: ${s.errors}` : "Ошибок за сутки нет";
+        ? summary.total === 0 ? "Запросов за сутки не было" : summary.errors ? `Есть ошибки: ${summary.errors}` : "Все запросы успешны"
+        : summary.errors ? `Ошибок за сутки: ${summary.errors}` : "Ошибок за сутки нет";
 
   return (
     <div className={`log-summary ${health}`}>
       <div className="log-summary-head">
         <i className="dot big" />
         <span className="log-summary-title">{headline}</span>
-        <span className="log-summary-sub">{s.last_at ? `последнее ${formatTime(s.last_at)}` : "за 24 часа"}</span>
+        <span className="log-summary-sub">{summary.last_at ? `последнее ${formatTime(summary.last_at)}` : "за 24 часа"}</span>
       </div>
       <div className="log-stats">
         {source === "app" && (
           <>
-            {stat("событий", ru(s.total))}
-            {stat("предупреждений", ru(s.warnings), s.warnings ? "warn" : "")}
-            {stat("ошибок", ru(s.errors), s.errors ? "error" : "")}
+            {stat("событий", ru(summary.total))}
+            {stat("предупреждений", ru(summary.warnings), summary.warnings ? "warn" : "")}
+            {stat("ошибок", ru(summary.errors), summary.errors ? "error" : "")}
           </>
         )}
         {source === "gemini" && (
           <>
-            {stat("запросов", ru(s.total))}
-            {stat("в среднем", duration(s.avg_ms))}
-            {stat("токенов", ru(s.tokens ?? 0))}
+            {stat("запросов", ru(summary.total))}
+            {stat("в среднем", duration(summary.avg_ms))}
+            {stat("токенов", ru(summary.tokens ?? 0))}
           </>
         )}
         {source === "proxy" && (
           <>
-            {stat("регион", s.region || "—")}
-            {stat("в среднем", duration(s.avg_ms))}
-            {stat("прокси + сеть", duration(s.avg_overhead_ms))}
+            {stat("регион", summary.region || "—")}
+            {stat("в среднем", duration(summary.avg_ms))}
+            {stat("прокси + сеть", duration(summary.avg_overhead_ms))}
           </>
         )}
       </div>
-      {source === "gemini" && s.model && <div className="log-summary-note">Модели: {s.model}</div>}
+      {source === "gemini" && summary.model && <div className="log-summary-note">Модели: {summary.model}</div>}
       {source !== "app" && (
         <>
           <button type="button" className="btn-outline wide" disabled={checking} onClick={onCheck}>
@@ -157,6 +165,7 @@ function Summary({ source, page, check, checking, onCheck }: { source: LogSource
   );
 }
 
+/** LogsScreen — полноэкранный журнал событий приложения, Gemini и прокси за последние 24 часа. */
 export function LogsScreen({ onClose }: { onClose: () => void }) {
   const back = useBackClose("logs", onClose);
   const [source, setSource] = useState<LogSource>("app");
@@ -167,6 +176,7 @@ export function LogsScreen({ onClose }: { onClose: () => void }) {
   const [check, setCheck] = useState<ConnectionCheck | null>(null);
   const [checking, setChecking] = useState(false);
 
+  /** load — первая страница или догрузка более старых записей (more). */
   async function load(more = false) {
     setLoading(true);
     try {
@@ -191,6 +201,7 @@ export function LogsScreen({ onClose }: { onClose: () => void }) {
     return () => window.clearInterval(timer);
   }, [source, errorsOnly]);
 
+  /** runCheck — живая проверка Gemini/прокси и повторная загрузка журнала после записи результата. */
   async function runCheck() {
     setChecking(true);
     try {
@@ -203,6 +214,7 @@ export function LogsScreen({ onClose }: { onClose: () => void }) {
     }
   }
 
+  /** clear — после подтверждения очищает журнал текущего источника. */
   async function clear() {
     const label = TABS.find((tab) => tab.id === source)?.label;
     if (!window.confirm(`Очистить журнал «${label}»?`)) return;

@@ -11,6 +11,7 @@ const DOWS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
 type Props = Shared & { range: 7 | 30; setRange: (range: 7 | 30) => void };
 
+/** AnalyticsTab — вкладка аналитики: сводка за 7/30 дней, графики HP и воды, календарь месяца и ачивки. */
 export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setRange, startAddFood, openSettings }: Props) {
   const [history, setHistory] = useState<History | null>(null);
   const [month, setMonth] = useState<Month | null>(null);
@@ -34,12 +35,13 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
     api.dashboard(todayKey()).then(setToday, () => undefined);
   }, []);
 
-  const kcal = history?.target ?? day?.targets.daily_calorie_target ?? 0;
-  const kcalMin = history?.calorie_corridor_min ?? day?.targets.calorie_corridor_min ?? 0;
+  const calorieLimit = history?.target ?? day?.targets.daily_calorie_target ?? 0;
+  const corridorMin = history?.calorie_corridor_min ?? day?.targets.calorie_corridor_min ?? 0;
   const points = history?.points ?? [];
   const byDay = new Map((month?.days ?? []).map((item) => [item.date, item]));
-  const span = points.length ? dayRange(points[0].date, points[points.length - 1].date) : "";
+  const rangeLabel = points.length ? dayRange(points[0].date, points[points.length - 1].date) : "";
 
+  /** rangeSwitch — переключатель периода 7 или 30 дней над сводкой и графиками. */
   const rangeSwitch = (
     <div className="seg-row">
       {([7, 30] as const).map((value) => (
@@ -78,7 +80,7 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
         <Stat
           label="Дней в норме"
           value={history ? `${history.norm_days} / ${range}` : "—"}
-          hint={`HP в коридоре ${ru(kcalMin)}–${ru(kcal)}`}
+          hint={`HP в коридоре ${ru(corridorMin)}–${ru(calorieLimit)}`}
         />
         <Stat label="Погрешность дня" value={day ? `±${ru(day.calories_dev)}` : "—"} hint={`сумма ± за ${dayMonth(date)}`} />
         <Stat label="Накопленная погрешность" value={history ? `±${ru(history.cumulative_dev)}` : "—"} hint={`сумма ± за ${range} д`} />
@@ -90,22 +92,22 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
         <Stat
           label="Дней в зелёной зоне"
           value={history ? `${ru(history.green_days_percent)}%` : "—"}
-          hint={`HP не выше ${ru(kcal)}, из дней с записями`}
+          hint={`HP в коридоре ${ru(corridorMin)}–${ru(calorieLimit)}, из дней с записями`}
         />
       </div>
 
       <div className="chart-box">
         <div className="chart-head">
           <span className="cal-title">HP по дням</span>
-          <span className="chart-range">{span}</span>
+          <span className="chart-range">{rangeLabel}</span>
         </div>
         <div className="chart-legend">
-          <span className="legend-dash gold" /> лимит {ru(kcal)} HP
+          <span className="legend-dash gold" /> лимит {ru(calorieLimit)} HP
         </div>
         <BarChart
-          bars={points.map((point) => ({ key: point.date, value: point.calories, color: balanceColor(point.calories, kcal, kcalMin) }))}
+          bars={points.map((point) => ({ key: point.date, value: point.calories, color: balanceColor(point.calories, calorieLimit, corridorMin) }))}
           activeKey={date}
-          limit={kcal}
+          limit={calorieLimit}
           lineColor="rgba(217, 178, 111, 0.7)"
           height={150}
           formatValue={(value) => ru(value)}
@@ -116,7 +118,7 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
       <div className="chart-box">
         <div className="chart-head">
           <span className="cal-title">💧 Гидратация, мл</span>
-          <span className="chart-range">{span}</span>
+          <span className="chart-range">{rangeLabel}</span>
         </div>
         <div className="chart-legend">
           <span className="legend-dash water" /> норма {ru(history?.water_target_ml ?? 0)} мл
@@ -142,12 +144,12 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
           {DOWS.map((dow) => <div key={dow} className="cal-dow">{dow}</div>)}
           {Array.from({ length: firstWeekday(calMonth) }, (_, index) => <div key={`e${index}`} className="cal-cell empty" />)}
           {monthDays(calMonth).map((key) => {
-            const info = byDay.get(key);
-            const zone = info && info.calories ? calorieZone(info.calories, kcalMin, kcal) : "none";
+            const dayStats = byDay.get(key);
+            const zone = dayStats && dayStats.calories ? calorieZone(dayStats.calories, corridorMin, calorieLimit) : "none";
             return (
               <button key={key} type="button" className={`cal-cell zone-${zone}${key === date ? " selected" : ""}`} onClick={() => setDate(key)}>
                 <span>{Number(key.slice(8))}</span>
-                <span className="cal-sub">{info && info.calories ? `${Math.round(info.calories / 100) / 10}k` : "—"}</span>
+                <span className="cal-sub">{dayStats && dayStats.calories ? `${Math.round(dayStats.calories / 100) / 10}k` : "—"}</span>
               </button>
             );
           })}
@@ -182,6 +184,7 @@ export function AnalyticsTab({ date, setDate, calMonth, setCalMonth, range, setR
   );
 }
 
+/** Stat — плитка сводки аналитики: подпись, крупное значение и пояснение мелким текстом. */
 function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
     <div className="stat-card">
@@ -192,6 +195,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint: stri
   );
 }
 
+/** Tile — ячейка итогов выбранного дня: факт к норме и единица измерения. */
 function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <div className="tile">

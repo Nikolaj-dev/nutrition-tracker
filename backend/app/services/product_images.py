@@ -1,3 +1,5 @@
+"""Картинки каталога: своё фото пользователя или подобранная иконка Iconify."""
+
 import asyncio
 import contextlib
 import re
@@ -33,10 +35,11 @@ IMAGE_TYPES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png", b"RIFF": 
 
 
 class IconifyUnavailable(Exception):
-    """Iconify did not answer: leave the products unsearched and retry on the next cycle."""
+    """Iconify не ответил: продукты остаются без поиска, повтор будет в следующем цикле."""
 
 
 def sniff(data: bytes) -> str | None:
+    """Определяет тип картинки по первым байтам. Нужна загрузке своего фото, расширение файла ненадёжно."""
     for magic, mime_type in IMAGE_TYPES.items():
         if data.startswith(magic):
             if mime_type == "image/webp" and data[8:12] != b"WEBP":
@@ -46,13 +49,13 @@ def sniff(data: bytes) -> str | None:
 
 
 def known_icon(ref: str) -> str:
-    """The ref ("set:name") when it names an icon of one of our sets, otherwise ""."""
+    """Возвращает ссылку на иконку, если она из наших наборов, иначе пустую строку."""
     prefix, _, name = (ref or "").partition(":")
     return f"{prefix}:{name}" if prefix in ICON_SETS and ICON_NAME.match(name) else ""
 
 
 def parse_collection(body, prefix: str) -> list[str]:
-    """Refs of the set's food icons: the given category, or the whole set when it has no category."""
+    """Иконки еды набора: из указанной категории или из всего набора, если категорий нет."""
     if not isinstance(body, dict):
         return []
     category = ICON_SETS[prefix]
@@ -69,6 +72,7 @@ def parse_collection(body, prefix: str) -> list[str]:
 
 
 def parse_search(body) -> list[str]:
+    """Оставляет из ответа поиска только иконки наших наборов."""
     found = []
     for full in (body.get("icons") if isinstance(body, dict) else None) or []:
         ref = known_icon(str(full))
@@ -78,13 +82,17 @@ def parse_search(body) -> list[str]:
 
 
 class Iconify:
+    """Клиент Iconify: список иконок еды, поиск и скачивание SVG."""
+
     _pool: list[str] = []
     _pool_at = 0.0
 
     def __init__(self, client: httpx.AsyncClient) -> None:
+        """Работает через уже открытый HTTP-клиент одного цикла подбора."""
         self.client = client
 
     async def _json(self, path: str, params: dict):
+        """Читает JSON Iconify. Сбой сети превращается в сигнал повторить подбор позже."""
         try:
             response = await self.client.get(ICONIFY + path, params=params)
             response.raise_for_status()
@@ -93,7 +101,7 @@ class Iconify:
             raise IconifyUnavailable(f"{path}: {type(exc).__name__}: {exc}"[:300]) from exc
 
     async def pool(self) -> list[str]:
-        """Food and drink icons of both sets, offered to Gemini for every product; cached for a day."""
+        """Иконки еды и напитков обоих наборов. Их предлагают модели для каждого продукта, список хранится сутки."""
         if not Iconify._pool or time.monotonic() - Iconify._pool_at > POOL_TTL_SECONDS:
             icons = []
             for prefix in ICON_SETS:
@@ -105,10 +113,11 @@ class Iconify:
         return Iconify._pool
 
     async def search(self, query: str) -> list[str]:
+        """Ищет иконки по английским словам в обоих наборах."""
         return parse_search(await self._json("/search", {"query": query, "prefixes": ",".join(ICON_SETS), "limit": SEARCH_LIMIT}))
 
     async def svg(self, ref: str) -> bytes | None:
-        """None when there is no such icon; IconifyUnavailable when Iconify itself failed."""
+        """Скачивает SVG. Пусто, если иконки нет. Ошибка, если не ответил сам Iconify."""
         prefix, _, name = ref.partition(":")
         try:
             response = await self.client.get(ICON_URL.format(set=prefix, name=name))
@@ -125,19 +134,25 @@ class Iconify:
 
 
 class ImageFinder:
+    """Фоновый подбор иконок для карточек, у которых ещё нет картинки."""
+
     def __init__(self) -> None:
+        """Готовит фоновую задачу подбора."""
         self.task: asyncio.Task | None = None
 
     def start(self) -> None:
+        """Запускает подбор при старте сервера."""
         self.task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
+        """Останавливает подбор при выключении сервера."""
         if self.task is not None:
             self.task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self.task
 
     async def _loop(self) -> None:
+        """Подбирает иконки и ждёт либо новый продукт, либо срок повтора."""
         while True:
             catalog.changed.clear()
             wait = IDLE_SECONDS
@@ -151,7 +166,7 @@ class ImageFinder:
                 await asyncio.wait_for(catalog.changed.wait(), wait)
 
     async def cycle(self) -> bool:
-        """Returns False when some products were left without a picture (Gemini or Iconify was down) and a retry is due."""
+        """Один проход подбора. Ложь значит, что часть продуктов осталась без картинки и повтор нужен раньше."""
         async with MainSessionLocal() as session:
             await catalog.sync(session)
             await session.commit()
@@ -170,11 +185,7 @@ class ImageFinder:
         return found >= len(due)
 
     async def search(self, products: list[tuple[int, str, str, str]]) -> int:
-        """Gives each (id, name, entry_type, saved ref) an icon; returns how many got one.
-
-        A saved ref (from a backup) is downloaded again as is. Otherwise Gemini writes English words, the server
-        searches both sets by them, and Gemini picks from the found icons plus the sets' food and drink icons.
-        """
+        """Ставит иконку каждой карточке. Сохранённую ссылку из бэкапа скачивает как есть, иначе подбирает заново."""
         found = 0
         async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
             iconify = Iconify(client)
@@ -212,6 +223,7 @@ class ImageFinder:
         return found
 
     async def save(self, product_id: int, icon: str, data: bytes) -> bool:
+        """Сохраняет иконку, если пользователь за это время не поставил своё фото и не убрал картинку."""
         async with MainSessionLocal() as session:
             product = await session.get(Product, product_id)
             if product is None or product.image_source in ("user", "removed"):

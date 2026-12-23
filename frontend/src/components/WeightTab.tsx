@@ -10,18 +10,21 @@ type Props = Shared & { mode: "cal" | "dyn"; setMode: (mode: "cal" | "dyn") => v
 const DOWS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const DAY_MS = 86_400_000;
 
+/** signed — изменение веса со знаком «+» или «−» и одним знаком после запятой. */
 function signed(value: number): string {
   const text = ru(Math.abs(value), 1);
   return value > 0 ? `+${text}` : value < 0 ? `−${text}` : "0";
 }
 
+/** WeightTab — вкладка «Вес»: ввод замера, сводка, график и календарь месяца. Удаление даёт 5 с на отмену. */
 export function WeightTab({ calMonth, setCalMonth, toast, deferDelete, mode, setMode }: Props) {
   const [weights, setWeights] = useState<Weight[] | null>(null);
   const [hidden, setHidden] = useState<string | null>(null);
   const [day, setDay] = useState(todayKey);
-  const [value, setValue] = useState("");
+  const [weightInput, setWeightInput] = useState("");
   const [error, setError] = useState("");
 
+  /** load — все замеры веса с сервера (или из кэша, если нет сети). */
   async function load() {
     try {
       setWeights((await api.weights()).weights);
@@ -34,18 +37,21 @@ export function WeightTab({ calMonth, setCalMonth, toast, deferDelete, mode, set
     void load();
   }, []);
 
+  /** entries — замеры без дня, который сейчас скрыт на время отмены удаления. */
   const entries = (weights ?? []).filter((item) => item.date !== hidden);
   const byDay = new Map(entries.map((item) => [item.date, item.weight_kg]));
   const selectedKg = byDay.get(day);
 
+  /** pick — выбирает день на календаре или графике и подставляет сохранённый вес в поле. */
   function pick(key: string) {
     setDay(key);
     const kg = byDay.get(key);
-    setValue(kg ? String(kg) : "");
+    setWeightInput(kg ? String(kg) : "");
   }
 
+  /** save — записывает вес за выбранный день; пустое или неположительное значение не отправляет. */
   async function save() {
-    const parsed = Number(value.replace(",", "."));
+    const parsed = Number(weightInput.replace(",", "."));
     if (!parsed || parsed <= 0) return toast("Введите вес");
     try {
       await api.putWeight(day || todayKey(), parsed);
@@ -56,10 +62,11 @@ export function WeightTab({ calMonth, setCalMonth, toast, deferDelete, mode, set
     }
   }
 
+  /** remove — прячет замер выбранного дня и даёт отменить удаление. */
   function remove() {
     const target = day;
     setHidden(target);
-    setValue("");
+    setWeightInput("");
     deferDelete(
       `Замер за ${dayMonth(target)} удалён`,
       async () => {
@@ -88,8 +95,8 @@ export function WeightTab({ calMonth, setCalMonth, toast, deferDelete, mode, set
           inputMode="decimal"
           className="form-input"
           placeholder="Вес, кг"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
+          value={weightInput}
+          onChange={(event) => setWeightInput(event.target.value)}
         />
         <button type="button" className="btn-primary" onClick={() => void save()}>{selectedKg ? "Обновить" : "Записать"}</button>
       </div>

@@ -19,6 +19,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Добавляет журнал событий приложения, Gemini и прокси."""
     op.create_table(
         "app_logs",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
@@ -35,4 +36,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Удаляет журнал событий."""
     op.drop_table("app_logs")

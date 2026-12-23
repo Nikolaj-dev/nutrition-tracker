@@ -1,1 +1,1 @@
-"""Core configuration and calendar rules."""
+"""Настройки сервера, вход и календарные правила."""

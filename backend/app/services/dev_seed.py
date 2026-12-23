@@ -1,3 +1,5 @@
+"""Демо-данные тестового режима: месяц журнала, вода, вес и несколько пресетов."""
+
 import asyncio
 import random
 from dataclasses import dataclass
@@ -19,6 +21,8 @@ SEED_DAYS = 30
 
 @dataclass(frozen=True)
 class Food:
+    """Одно блюдо из демо-набора. Из него собираются записи тестового журнала."""
+
     name: str
     amount: str
     grams: float
@@ -31,6 +35,7 @@ class Food:
 
     @property
     def deviation(self) -> float:
+        """Погрешность калорий демо-порции: десятая часть, чтобы в журнале была видна вилка."""
         return round(self.calories * 0.1)
 
 
@@ -81,10 +86,12 @@ _lock = asyncio.Lock()
 
 
 def _at(day: date, hour: int, minute: int) -> datetime:
+    """Собирает время записи в часовом поясе приложения."""
     return datetime.combine(day, time(hour, minute), tzinfo=ZONE)
 
 
 def _entry_raw(food: Food, recorded: datetime, taken: set[str]) -> dict:
+    """Превращает демо-блюдо в запись журнала и выдаёт ей свободный идентификатор."""
     entry_id = allocate_entry_id(recorded, taken)
     taken.add(entry_id)
     return {
@@ -105,6 +112,7 @@ def _entry_raw(food: Food, recorded: datetime, taken: set[str]) -> dict:
 
 
 def build_seed(today: date, rng: random.Random) -> dict:
+    """Строит месяц разных дней, заканчивая сегодня. Сегодняшний день неполный, вес постепенно снижается."""
     entries: list[dict] = []
     water: dict[date, int] = {}
     weights: dict[date, float] = {}
@@ -138,12 +146,14 @@ def build_seed(today: date, rng: random.Random) -> dict:
 
 
 async def _create_schema() -> None:
+    """Создаёт схему тестовых данных, если её ещё нет."""
     async with dev_engine.begin() as connection:
         await connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{DEV_SCHEMA}"'))
         await connection.run_sync(Base.metadata.create_all)
 
 
 async def reseed() -> int:
+    """Стирает тестовую схему и заново наполняет её тем же детерминированным набором."""
     seed = build_seed(today_in_zone(), random.Random(42))
     now = now_tz()
     async with SessionLocal() as session:
@@ -182,7 +192,7 @@ async def reseed() -> int:
 
 
 async def ensure_dev_data() -> None:
-    """Must run with dev_mode set, so SessionLocal points at the dev schema."""
+    """Готовит тестовые данные. Вызывать только когда включена тестовая схема."""
     global _ready
     if _ready:
         return

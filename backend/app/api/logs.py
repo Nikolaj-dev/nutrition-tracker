@@ -1,3 +1,5 @@
+"""Журнал событий сервера, Gemini и прокси за последние сутки."""
+
 from datetime import timedelta
 from typing import Annotated, Literal
 
@@ -19,6 +21,7 @@ SUMMARY_ROWS = 2000
 
 
 def log_payload(row: AppLog) -> dict:
+    """Одно событие для экрана журнала. Служебные поля с подчёркиванием наружу не отдаёт."""
     return {
         "id": row.id,
         "created_at": iso_seconds(row.created_at),
@@ -32,10 +35,12 @@ def log_payload(row: AppLog) -> dict:
 
 
 def average(values: list[float]) -> int | None:
+    """Среднее по списку длительностей. Пустой список даёт пустое значение, а не ноль."""
     return round(sum(values) / len(values)) if values else None
 
 
 def summarize(source: str, rows: list[AppLog]) -> dict:
+    """Сводка за сутки: сколько событий, ошибок и какая средняя длительность. Для Gemini и прокси добавляет свои поля."""
     timed = [row.duration_ms for row in rows if row.duration_ms is not None]
     summary = {
         "total": len(rows),
@@ -68,6 +73,7 @@ async def list_logs(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     before: int | None = None,
 ):
+    """Страница событий выбранного источника и сводка за сутки."""
     since = now_tz() - SUMMARY_WINDOW
     async with MainSessionLocal() as session:
         query = select(AppLog).where(AppLog.source == source, AppLog.created_at >= since)
@@ -96,11 +102,13 @@ async def list_logs(
 
 @router.post("/check")
 async def check_connection():
+    """Проверяет, отвечает ли Gemini с текущей моделью и ключом."""
     return await gemini.check_connection()
 
 
 @router.delete("", status_code=204)
 async def clear_logs(source: Source):
+    """Очищает журнал одного источника."""
     async with MainSessionLocal() as session:
         await session.execute(delete(AppLog).where(AppLog.source == source))
         await session.commit()

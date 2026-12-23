@@ -12,6 +12,7 @@ import { Sheet } from "./Sheet";
 
 type SheetState = { kind: "new" } | { kind: "edit"; preset: Preset } | { kind: "pin"; food: JournalFood } | null;
 
+/** PresetsTab — вкладка быстрых пресетов и продуктов из журнала. Можно добавить в сегодняшний день, создать, править и удалить. */
 export function PresetsTab({ date, toast, deferDelete }: Shared) {
   const [presets, setPresets] = useState<Preset[] | null>(null);
   const [foods, setFoods] = useState<JournalFood[] | null>(null);
@@ -19,6 +20,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
   const [sheet, setSheet] = useState<SheetState>(null);
   const [error, setError] = useState("");
 
+  /** load — параллельно грузит сохранённые пресеты и продукты журнала. */
   async function load() {
     try {
       const [saved, journal] = await Promise.all([api.presets(), api.journalFoods()]);
@@ -33,6 +35,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
     void load();
   }, []);
 
+  /** create — сохраняет новый пресет (в том числе закреплённый из карточки продукта) и обновляет список. */
   async function create(value: Nutrition) {
     await api.createPreset(toPreset(value));
     setSheet(null);
@@ -40,6 +43,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
     await load();
   }
 
+  /** update — сохраняет правку существующего пресета. */
   async function update(preset: Preset, value: Nutrition) {
     await api.updatePreset(preset.id, toPreset(value));
     setSheet(null);
@@ -47,6 +51,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
     await load();
   }
 
+  /** apply — кладёт пресет в журнал выбранного дня. */
   async function apply(preset: Preset) {
     try {
       await api.applyPreset(preset.id, date);
@@ -56,6 +61,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
     }
   }
 
+  /** addFood — добавляет продукт из журнала как новую запись выбранного дня. */
   async function addFood(food: JournalFood) {
     try {
       await api.createEntry(entryFromFood(food, date));
@@ -66,6 +72,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
     }
   }
 
+  /** remove — прячет пресет и даёт 5 с на отмену; затем удаляет на сервере. */
   function remove(preset: Preset) {
     setSheet(null);
     setHiddenId(preset.id);
@@ -80,6 +87,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
     );
   }
 
+  /** shown — список пресетов без карточки, которую сейчас удаляют с отменой. */
   const shown = (presets ?? []).filter((preset) => preset.id !== hiddenId);
 
   return (
@@ -163,6 +171,7 @@ export function PresetsTab({ date, toast, deferDelete }: Shared) {
 
 type FoodCardProps = { food: PresetDraft; note?: string; onOpen: () => void; onAdd: () => void };
 
+/** FoodCard — строка пресета или продукта журнала: тап открывает карточку, плюс сразу добавляет в журнал. */
 function FoodCard({ food, note, onOpen, onAdd }: FoodCardProps) {
   return (
     <div className="preset-card">

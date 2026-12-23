@@ -1,3 +1,5 @@
+"""Точка входа сервера: запуск, расписание бэкапов, вход и раздача интерфейса."""
+
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -44,7 +46,7 @@ db_log_handler = applog.DatabaseLogHandler()
 
 
 async def refresh_norms() -> None:
-    """Norms depend on age as well as weight, so they are recomputed at start and every midnight."""
+    """Пересчитывает нормы по последнему весу и возрасту. Вызывается при старте и каждую полночь."""
     try:
         async with SessionLocal() as session:
             changed = await sync_current_weight(session)
@@ -57,29 +59,37 @@ async def refresh_norms() -> None:
 
 
 async def prepare_storage() -> None:
+    """Готовит базы при старте. Пустую основную базу восстанавливает из резервной, иначе с GitHub, иначе с Drive."""
     async with SessionLocal() as session:
         await ensure_settings(session)
         empty = await count_entries(session) == 0
+    mirrored = 0
     try:
         await init_backup_schema()
         mirrored, _ = await mirror_service.mirror_stats()
     except Exception as exc:
         applog.log_event("app", "error", "Резервная база недоступна", str(exc)[:300], applog.error_details(exc))
+    if not empty:
         return
-    if empty and mirrored:
+    if mirrored:
         applog.log_event("app", "warning", "Основная база пуста — восстанавливаю из резервной", f"Дней в зеркале: {mirrored}")
-        await mirror_service.restore_all()
-    elif empty and github_backup.enabled:
-        applog.log_event("app", "warning", "Обе базы пусты — восстанавливаю с GitHub", "")
-        await mirror_service.restore_from_github()
-    elif empty and drive_backup.enabled:
-        # A brand-new server: both databases are empty, so the Drive copy is the only one left.
-        applog.log_event("app", "warning", "Обе базы пусты — восстанавливаю с Google Drive", "")
+        restored = await mirror_service.restore_all()
+        if restored.status == "success":
+            return
+    if github_backup.enabled:
+        applog.log_event("app", "warning", "Основная база пуста — восстанавливаю с GitHub", "")
+        restored = await mirror_service.restore_from_github()
+        if restored.status == "success":
+            return
+    if drive_backup.enabled:
+        # GitHub is missing, empty or unreadable: the Drive copy is the next source.
+        applog.log_event("app", "warning", "Основная база пуста — восстанавливаю с Google Drive", "")
         await mirror_service.restore_from_drive()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Запускает фоновые службы при старте и останавливает их при выключении."""
     app.state.mirror = mirror_service
     app.state.telegram = telegram_bot
     app.state.drive = drive_backup
@@ -169,6 +179,7 @@ app = FastAPI(title="AnemoBook", lifespan=lifespan)
 
 @app.middleware("http")
 async def require_login(request: Request, call_next):
+    """Закрывает API без сессии и включает тестовую схему, если запрос пришёл с заголовком DEV-режима."""
     path = request.url.path.rstrip("/") or "/"
     if request.method != "OPTIONS" and path.startswith("/api") and path not in PUBLIC_PATHS and not is_authenticated(request):
         return JSONResponse({"detail": "Требуется вход"}, status_code=401)
@@ -184,6 +195,7 @@ async def require_login(request: Request, call_next):
 
 @app.middleware("http")
 async def log_failures(request: Request, call_next):
+    """Пишет необработанную ошибку запроса в журнал событий и отвечает общей ошибкой сервера."""
     started = time.perf_counter()
     try:
         return await call_next(request)

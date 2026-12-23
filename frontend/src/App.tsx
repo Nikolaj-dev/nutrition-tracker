@@ -19,11 +19,13 @@ type Prefs = { chartRange: 7 | 30; weightMode: "cal" | "dyn" };
 
 const TABS: readonly Tab[] = ["journal", "chat", "presets", "analytics", "weight", "settings"];
 
+/** tabFromUrl — вкладка из hash адреса (#journal и т.д.). Неизвестный hash открывает журнал. */
 function tabFromUrl(): Tab {
   const hash = window.location.hash.slice(1) as Tab;
   return TABS.includes(hash) ? hash : "journal";
 }
 
+/** loadPrefs — запоминает диапазон графиков и режим веса из localStorage. Битый JSON даёт значения по умолчанию. */
 function loadPrefs(): Prefs {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
@@ -48,6 +50,7 @@ export type Shared = {
 
 type Access = "checking" | "open" | "signed-in" | "signed-out";
 
+/** App — корень: проверяет сессию, показывает вход или Tracker. При событии AUTH_REQUIRED снова открывает логин. */
 export function App() {
   const [access, setAccess] = useState<Access>("checking");
 
@@ -56,11 +59,13 @@ export function App() {
       .me()
       .then((state) => setAccess(!state.enabled ? "open" : state.authenticated ? "signed-in" : "signed-out"))
       .catch(() => setAccess("signed-in"));
+    /** onAuthRequired — сервер ответил 401: показываем экран входа. */
     const onAuthRequired = () => setAccess("signed-out");
     window.addEventListener(AUTH_REQUIRED, onAuthRequired);
     return () => window.removeEventListener(AUTH_REQUIRED, onAuthRequired);
   }, []);
 
+  /** logout — выход на сервере и возврат к экрану входа. Ошибку logout игнорируем: сессия всё равно сбрасывается локально. */
   async function logout() {
     await api.logout().catch(() => undefined);
     setAccess("signed-out");
@@ -74,6 +79,7 @@ export function App() {
 type Snack = { message: string; undo: () => void };
 type PendingDelete = { commit: () => Promise<void>; timer: number };
 
+/** Tracker — оболочка приложения: вкладки, выбранный день, тосты, отложенное удаление и баннер сети. */
 function Tracker({ logout }: { logout: (() => void) | null }) {
   const [tab, setTab] = useState<Tab>(tabFromUrl);
   const [date, setDate] = useState(todayKey);
@@ -98,6 +104,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
     if (window.location.hash !== `#${tab}`) window.history.replaceState(window.history.state, "", `#${tab}`);
   }, [tab]);
 
+  /** toast — короткое сообщение поверх экрана на ~2 с. Повторный вызов сбрасывает таймер. */
   function toast(message: string) {
     setToastText(message);
     setToastShown(true);
@@ -105,6 +112,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
     toastTimer.current = window.setTimeout(() => setToastShown(false), 2200);
   }
 
+  /** flushDelete — сразу выполняет отложенное удаление, если оно ещё ждало «Отменить». */
   function flushDelete() {
     const current = pending.current;
     if (!current) return;
@@ -114,6 +122,7 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
     current.commit().catch((reason) => toast(messageOf(reason, "Не удалось удалить")));
   }
 
+  /** deferDelete — показывает снэкбар с отменой на 5 с; предыдущее удаление при этом сразу подтверждается. */
   function deferDelete(message: string, commit: () => Promise<void>, undo: () => void) {
     flushDelete();
     const timer = window.setTimeout(flushDelete, UNDO_MS);
@@ -130,7 +139,9 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
   }
 
   useEffect(() => {
+    /** onNetwork — офлайн-очередь сообщила, есть ли связь и сколько изменений ждёт отправки. */
     const onNetwork = (event: Event) => setNetwork((event as CustomEvent<NetworkState>).detail);
+    /** onSynced — очередь дошла до сервера: показываем, сколько изменений ушло. */
     const onSynced = (event: Event) => toast(`☁️ Синхронизировано изменений: ${(event as CustomEvent<number>).detail}`);
     window.addEventListener(NETWORK_EVENT, onNetwork);
     window.addEventListener(SYNCED_EVENT, onSynced);
@@ -143,11 +154,13 @@ function Tracker({ logout }: { logout: (() => void) | null }) {
   }, []);
 
   useEffect(() => {
+    /** onHide — вкладку свернули: сразу досылаем отложенное удаление, пока его ещё можно отменить на экране. */
     const onHide = () => document.visibilityState === "hidden" && flushDelete();
     document.addEventListener("visibilitychange", onHide);
     return () => document.removeEventListener("visibilitychange", onHide);
   }, []);
 
+  /** goTo — переключает вкладку. Уход с настроек сбрасывает фокус секции; чат запоминает, куда вернуться. */
   function goTo(next: Tab) {
     if (next !== "settings") setSettingsFocus(null);
     if (next === "chat" && tab !== "chat") returnTab.current = tab;

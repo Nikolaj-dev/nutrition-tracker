@@ -1,3 +1,5 @@
+"""Схемы запросов: запись журнала, пресет, вода, вес и смена веса в настройках."""
+
 from datetime import date, datetime
 from typing import Literal
 
@@ -8,13 +10,15 @@ from app.services.ids import ENTRY_ID_RE
 
 
 def default_water(entry_type: str, grams: float, protein: float, fat: float, carbs: float, fiber: float) -> float:
-    """Water a drink actually carries when nobody estimated it: the volume minus its dry matter."""
+    """Вода в напитке, если её не оценили: объём минус белки, жиры, углеводы и клетчатка. Для еды — ноль."""
     if entry_type != "drink":
         return 0.0
     return round(max(0.0, grams - (protein + fat + carbs + fiber)), 1)
 
 
 class EntryIn(BaseModel):
+    """Запись из импорта, чата или восстановления. Лишние поля отбрасываются."""
+
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -35,6 +39,7 @@ class EntryIn(BaseModel):
     @field_validator("id", mode="before")
     @classmethod
     def blank_id(cls, value: object) -> object:
+        """Пустой id считается отсутствующим: сервер выдаст свой."""
         if isinstance(value, str) and not value.strip():
             return None
         return value.strip() if isinstance(value, str) else value
@@ -42,6 +47,7 @@ class EntryIn(BaseModel):
     @field_validator("id")
     @classmethod
     def validate_id(cls, value: str | None) -> str | None:
+        """Id должен быть временем записи, иначе повторный импорт не узнает ту же запись."""
         if value is not None and not ENTRY_ID_RE.fullmatch(value):
             raise ValueError("id должен быть вида YYYY-MM-DD_HH-MM-SS или YYYY-MM-DD_HH-MM-SS_N")
         return value
@@ -49,10 +55,12 @@ class EntryIn(BaseModel):
     @field_validator("item_name", "amount_text")
     @classmethod
     def strip_text(cls, value: str) -> str:
+        """Убирает лишние пробелы в названии и порции."""
         return " ".join(value.split())
 
     @model_validator(mode="after")
     def fill_defaults(self) -> "EntryIn":
+        """Дописывает дату дня и воду, если их не передали."""
         if not self.item_name:
             raise ValueError("Название не может быть пустым")
         self.recorded_at = as_zone(self.recorded_at).replace(microsecond=0)
@@ -64,6 +72,8 @@ class EntryIn(BaseModel):
 
 
 class EntryCreate(BaseModel):
+    """Ручное добавление или правка записи из приложения."""
+
     model_config = ConfigDict(extra="forbid")
 
     recorded_at: datetime | None = None
@@ -85,17 +95,19 @@ class EntryCreate(BaseModel):
     @field_validator("item_name", "amount_text")
     @classmethod
     def strip_text(cls, value: str) -> str:
+        """Убирает лишние пробелы, чтобы каталог видел одно и то же название."""
         return " ".join(value.split())
 
     @model_validator(mode="after")
     def name_required(self) -> "EntryCreate":
+        """Название обязательно: по нему запись попадает в каталог."""
         if not self.item_name:
             raise ValueError("Название не может быть пустым")
         return self
 
 
 class SettingsPatch(BaseModel):
-    """Norms are computed from the weight (services/norms.py), so the weight is the only editable setting."""
+    """Единственное, что можно сменить в целях: вес. Нормы из него считаются сами."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -103,6 +115,8 @@ class SettingsPatch(BaseModel):
 
 
 class WaterDelta(BaseModel):
+    """На сколько миллилитров изменить воду, долитую кнопками за день."""
+
     model_config = ConfigDict(extra="forbid")
 
     date: date
@@ -110,12 +124,16 @@ class WaterDelta(BaseModel):
 
 
 class WeightIn(BaseModel):
+    """Новый замер веса."""
+
     model_config = ConfigDict(extra="forbid")
 
     weight_kg: float = Field(gt=0, le=500)
 
 
 class PresetCreate(BaseModel):
+    """Пресет при создании и правке."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(max_length=300)
@@ -133,16 +151,20 @@ class PresetCreate(BaseModel):
     @field_validator("name", "amount_text")
     @classmethod
     def strip_text(cls, value: str) -> str:
+        """Убирает лишние пробелы в названии пресета и порции."""
         return " ".join(value.split())
 
     @model_validator(mode="after")
     def name_required(self) -> "PresetCreate":
+        """Пресет без названия нельзя показать в списке."""
         if not self.name:
             raise ValueError("Название не может быть пустым")
         return self
 
 
 class PresetApply(BaseModel):
+    """В какой день положить порцию из пресета."""
+
     model_config = ConfigDict(extra="forbid")
 
     date: date

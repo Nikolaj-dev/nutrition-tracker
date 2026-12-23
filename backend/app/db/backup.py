@@ -1,3 +1,5 @@
+"""Резервная база: дневные зеркала и общие документы для полного восстановления."""
+
 from datetime import date, datetime
 
 from sqlalchemy import Date, DateTime, Index, String
@@ -9,10 +11,12 @@ from app.core.config import get_settings
 
 
 class BackupBase(DeclarativeBase):
-    pass
+    """Отдельные метаданные: резервная база не делит таблицы с основной."""
 
 
 class DailyMirror(BackupBase):
+    """Снимок одного дня: записи, вода, вес и итоги. По нему день восстанавливается целиком."""
+
     __tablename__ = "daily_mirrors"
     __table_args__ = (Index("ix_daily_mirrors_clusters", "month_cluster", "week_cluster"),)
 
@@ -24,6 +28,8 @@ class DailyMirror(BackupBase):
 
 
 class BackupDocument(BackupBase):
+    """Общий документ бэкапа: цели, пресеты, каталог или свои фото."""
+
     __tablename__ = "backup_documents"
 
     key: Mapped[str] = mapped_column(String(32), primary_key=True)
@@ -36,5 +42,6 @@ BackupSessionLocal = async_sessionmaker(backup_engine, expire_on_commit=False, c
 
 
 async def init_backup_schema() -> None:
+    """Создаёт таблицы резервной базы при старте. Миграции ей не нужны: зеркало хранит готовый JSON."""
     async with backup_engine.begin() as connection:
         await connection.run_sync(BackupBase.metadata.create_all)

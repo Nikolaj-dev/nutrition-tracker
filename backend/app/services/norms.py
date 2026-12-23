@@ -1,7 +1,7 @@
-"""Daily norms are computed, never entered: they follow the latest weight and the user's fixed profile.
+"""Суточные нормы считаются из веса и постоянного профиля, вручную их не задают.
 
-Calories: Mifflin–St Jeor BMR × activity = maintenance; the limit and the corridor floor are fixed shares of it.
-Macros: protein per kg of body weight, fat as a share of the limit, carbs take the remaining calories.
+Калории: обмен по Миффлину–Сан Жеору × активность = поддержание; лимит и низ коридора — доли от поддержания.
+Макросы: белок на кг веса, жир как доля лимита, углеводы забирают оставшиеся калории.
 """
 
 from dataclasses import dataclass
@@ -26,6 +26,8 @@ KCAL_ROUND = 10
 
 @dataclass(frozen=True)
 class Norms:
+    """Посчитанные на день нормы и исходные величины, из которых они получены."""
+
     age: int
     weight_kg: float
     bmr: int
@@ -40,14 +42,17 @@ class Norms:
 
 
 def age_on(day: date) -> int:
+    """Возраст в годах на эту дату. Меняется сам в день рождения по календарному году."""
     return day.year - BIRTH_YEAR
 
 
 def to_step(value: float, step: int) -> int:
+    """Округление до шага: калории до 10, вода до 50 мл."""
     return int(round(value / step) * step)
 
 
 def compute(weight_kg: float, day: date) -> Norms:
+    """Считает нормы на дату по весу. Нужен и для записи целей, и для пояснения на экране."""
     age = age_on(day)
     bmr = 10 * weight_kg + 6.25 * HEIGHT_CM - 5 * age + (5 if MALE else -161)
     maintenance = to_step(bmr * ACTIVITY, KCAL_ROUND)
@@ -82,7 +87,7 @@ TARGET_FIELDS = (
 
 
 def apply(row: UserSettings, day: date) -> bool:
-    """Writes the computed norms into the settings row; True when something changed."""
+    """Записывает посчитанные нормы в строку целей. True, если хотя бы одно значение изменилось."""
     norms = compute(float(row.current_weight_kg), day)
     changed = False
     for key in TARGET_FIELDS:
@@ -94,6 +99,7 @@ def apply(row: UserSettings, day: date) -> bool:
 
 
 def basis(row: UserSettings, day: date) -> dict:
+    """Из чего получены нормы: рост, возраст, вес и коэффициенты. Показывается в настройках."""
     norms = compute(float(row.current_weight_kg), day)
     return {
         "height_cm": HEIGHT_CM,

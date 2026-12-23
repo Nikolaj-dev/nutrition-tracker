@@ -1,3 +1,5 @@
+"""Проверки расчёта дня, коридора нормы, стрика и сводки аналитики."""
+
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -10,6 +12,7 @@ from app.services.mirror import parse_mirror
 
 
 def milk():
+    """Пример молока из спецификации: 42 ккал, ниже коридора."""
     return SimpleNamespace(
         id="2026-12-17_00-17-05_1",
         recorded_at=datetime(2026, 12, 17, 0, 17, 5, tzinfo=ZONE),
@@ -29,6 +32,7 @@ def milk():
 
 
 def settings():
+    """Нормы для проверок аналитики."""
     return SimpleNamespace(
         daily_calorie_target=2100,
         calorie_corridor_min=1900,
@@ -42,6 +46,7 @@ def settings():
 
 
 def test_summary_matches_spec_example():
+    """Итог дня совпадает с примером из спецификации."""
     summary = summarize([milk()], 2100, 2650)
     assert summary["total_calories"] == 42
     assert summary["total_calories_dev"] == 5
@@ -52,6 +57,7 @@ def test_summary_matches_spec_example():
 
 
 def test_manual_water_adds_to_drinks():
+    """Вода, налитая вручную, добавляется к жидкости из записей."""
     summary = summarize([milk()], 2100, 2650, water_extra_ml=600)
     assert summary["drinks_ml"] == 44
     assert summary["water_extra_ml"] == 600
@@ -59,6 +65,7 @@ def test_manual_water_adds_to_drinks():
 
 
 def test_drinks_without_an_estimate_count_volume_minus_dry_matter():
+    """Без оценки воды напиток считается как объём минус сухие вещества."""
     legacy = milk()
     del legacy.water_ml
     assert summarize([legacy], 2100, 2650)["drinks_ml"] == 43.2
@@ -66,6 +73,7 @@ def test_drinks_without_an_estimate_count_volume_minus_dry_matter():
 
 
 def test_only_the_water_in_food_counts_as_liquid():
+    """У еды в жидкость идёт только вода порции, а не весь вес."""
     food = milk()
     food.entry_type, food.water_ml = "food", 0
     soup = milk()
@@ -77,6 +85,7 @@ def test_only_the_water_in_food_counts_as_liquid():
 
 
 def test_zone_thresholds():
+    """Зона кольца меняется у лимита и незадолго до него."""
     assert zone_for(1700, 2100) == "deficit"
     assert zone_for(1785, 2100) == "deficit"
     assert zone_for(1786, 2100) == "warning"
@@ -85,6 +94,7 @@ def test_zone_thresholds():
 
 
 def test_norm_corridor_and_streak():
+    """В коридор входит только день между нижней границей и лимитом, и из таких дней складывается стрик."""
     assert in_norm(1900, 1900, 2200)
     assert in_norm(2200, 1900, 2200)
     assert not in_norm(1899, 1900, 2200)
@@ -101,6 +111,7 @@ def test_norm_corridor_and_streak():
 
 
 def test_unfinished_today_keeps_the_chain_but_overeating_breaks_it():
+    """Сегодняшний недобор стрик не рвёт, а перебор лимита обрывает сразу."""
     days = {date(2026, 12, 18): 2000, date(2026, 12, 19): 2100, date(2026, 12, 20): 600}
     today = date(2026, 12, 20)
     assert streak_until(days, today, 1900, 2200, today) == 2
@@ -110,6 +121,7 @@ def test_unfinished_today_keeps_the_chain_but_overeating_breaks_it():
 
 
 def test_best_streak_survives_a_break():
+    """Рекорд остаётся после того, как текущая серия оборвалась."""
     days = {date(2026, 12, d): 2000 for d in (1, 2, 3, 4, 5, 7, 8)}
     days[date(2026, 12, 6)] = 2500
     assert best_streak(days, 1900, 2200) == 5
@@ -117,6 +129,7 @@ def test_best_streak_survives_a_break():
 
 
 def test_daily_backup_round_trip():
+    """Зеркало дня собирается и снова читается без потери записей."""
     payload = build_daily_backup(
         date(2026, 12, 17),
         [milk()],
@@ -141,7 +154,23 @@ def test_daily_backup_round_trip():
     assert raw["amount_text"] == "~50 мл"
 
 
+def test_green_days_percent_counts_the_calorie_corridor():
+    """Доля зелёных дней считает коридор, а не просто дни не выше лимита."""
+    in_corridor = milk()
+    in_corridor.calories = 2000
+    history = build_history(
+        date(2026, 12, 17),
+        7,
+        {date(2026, 12, 17): [in_corridor]},
+        {},
+        settings(),
+    )
+    assert history["norm_days"] == 1
+    assert history["green_days_percent"] == 100
+
+
 def test_history_counts_norm_days_and_ignores_empty_days_in_average():
+    """Среднее аналитики не учитывает дни без записей."""
     history = build_history(
         date(2026, 12, 11),
         7,
@@ -152,7 +181,7 @@ def test_history_counts_norm_days_and_ignores_empty_days_in_average():
     assert history["logged_days"] == 1
     assert history["average_calories"] == 42
     assert history["cumulative_deficit_kcal"] == 2058
-    assert history["green_days_percent"] == 100
+    assert history["green_days_percent"] == 0
     assert history["norm_days"] == 0
     assert history["cumulative_dev"] == 5
     assert len(history["points"]) == 7
@@ -162,10 +191,12 @@ def test_history_counts_norm_days_and_ignores_empty_days_in_average():
 
 
 def test_like_pattern_escapes_underscores():
+    """Подчёркивание в поиске id не становится шаблоном LIKE."""
     assert id_prefix_pattern("2026-12-17_09-15-00") == "2026-12-17\\_09-15-00%"
 
 
 def test_entry_id_gets_suffix_on_collision():
+    """Если id уже занят, следующая запись в ту же секунду получает суффикс."""
     moment = datetime(2026, 12, 17, 9, 15, tzinfo=ZONE)
     assert allocate_entry_id(moment, set()) == "2026-12-17_09-15-00"
     assert allocate_entry_id(moment, {"2026-12-17_09-15-00"}) == "2026-12-17_09-15-00_2"

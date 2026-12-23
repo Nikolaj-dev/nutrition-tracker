@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { api, messageOf } from "../api";
 
+/** LoginScreen — вход по логину и паролю, когда на сервере включена аутентификация. После успеха вызывает onSuccess. */
 export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  /** submit — отправляет логин на сервер; при ошибке показывает текст и очищает пароль. */
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);

@@ -18,6 +18,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Добавляет воду в порции и переводит картинки продуктов на иконки."""
     op.add_column("nutrition_entries", sa.Column("water_ml", sa.Float(), nullable=False, server_default="0"))
     op.execute(
         "UPDATE nutrition_entries SET water_ml = round(greatest(0, grams_est - (protein + fat + carbs + fiber))::numeric, 1) "
@@ -32,6 +33,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Убирает воду порции и возвращает прежнее имя поля иконки."""
     op.alter_column("products", "image_ref", new_column_name="wiki_title")
     op.drop_column("presets", "water_ml")
     op.drop_column("nutrition_entries", "water_ml")

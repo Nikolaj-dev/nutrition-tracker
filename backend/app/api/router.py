@@ -1,3 +1,5 @@
+"""Основные маршруты журнала: день, аналитика, записи, вода, вес, пресеты и бэкапы."""
+
 import json
 import re
 from datetime import date, datetime, timedelta
@@ -48,6 +50,7 @@ BACKUP_TYPES = ["manual_backup", "scheduled_backup", "backup_push"]
 
 
 def settings_payload(row: UserSettings) -> dict:
+    """Цели и вес для ответа API, плюс пояснение, из чего посчитаны нормы."""
     return {
         "daily_calorie_target": row.daily_calorie_target,
         "calorie_corridor_min": row.calorie_corridor_min,
@@ -64,6 +67,7 @@ def settings_payload(row: UserSettings) -> dict:
 
 
 def log_payload(row: SyncLog) -> dict:
+    """Одна операция бэкапа или импорта для истории в настройках."""
     return {
         "id": row.id,
         "sync_type": row.sync_type,
@@ -75,35 +79,38 @@ def log_payload(row: SyncLog) -> dict:
 
 
 def preset_payload(row: Preset) -> dict:
+    """Пресет для списка в приложении."""
     return {"id": row.id, **preset_document(row)}
 
 
 def mirror_of(request: Request):
+    """Служба зеркал этого процесса: через неё запись уходит в резервную базу, Drive и GitHub."""
     return request.app.state.mirror
 
 
 async def build_dashboard(session: AsyncSession, selected: date) -> dict:
+    """Итоги выбранного дня для журнала: калории, макросы, вода, стрик и список записей."""
     settings = await ensure_settings(session)
     rows = await entries_for_date(session, selected)
-    extra = await water_extra(session, selected)
-    summary = summarize(rows, settings.daily_calorie_target, settings.maintenance_calories, extra)
-    eaten = float(summary["total_calories"])
-    liquid = float(summary["total_liquid_ml"])
-    target = settings.daily_calorie_target
+    manual_water_ml = await water_extra(session, selected)
+    summary = summarize(rows, settings.daily_calorie_target, settings.maintenance_calories, manual_water_ml)
+    calories_eaten = float(summary["total_calories"])
+    liquid_ml = float(summary["total_liquid_ml"])
+    calorie_limit = settings.daily_calorie_target
     water_target = settings.daily_water_target_ml
     today = today_in_zone()
-    history = await calories_by_day(session, date.min, today)
-    streak = streak_until(history, selected, settings.calorie_corridor_min, target, today)
-    best = best_streak(history, settings.calorie_corridor_min, target)
+    calories_by_date = await calories_by_day(session, date.min, today)
+    streak = streak_until(calories_by_date, selected, settings.calorie_corridor_min, calorie_limit, today)
+    best = best_streak(calories_by_date, settings.calorie_corridor_min, calorie_limit)
     return {
         "date": selected.isoformat(),
         "targets": settings_payload(settings),
         "eaten_calories": summary["total_calories"],
         "calories_dev": summary["total_calories_dev"],
         "remaining_calories": summary["deficit_vs_target"],
-        "percent": num((eaten / target * 100) if target else 0),
-        "zone": zone_for(eaten, target),
-        "in_norm": in_norm(eaten, settings.calorie_corridor_min, target),
+        "percent": num((calories_eaten / calorie_limit * 100) if calorie_limit else 0),
+        "zone": zone_for(calories_eaten, calorie_limit),
+        "in_norm": in_norm(calories_eaten, settings.calorie_corridor_min, calorie_limit),
         "streak": streak,
         "best_streak": max(best, streak),
         "protein": summary["total_protein"],
@@ -113,13 +120,14 @@ async def build_dashboard(session: AsyncSession, selected: date) -> dict:
         "drinks_ml": summary["drinks_ml"],
         "water_extra_ml": summary["water_extra_ml"],
         "liquid_ml": summary["total_liquid_ml"],
-        "liquid_percent": num((liquid / water_target * 100) if water_target else 0),
+        "liquid_percent": num((liquid_ml / water_target * 100) if water_target else 0),
         "entries": [canonical_entry(row) for row in rows],
     }
 
 
 @router.get("/health")
 async def health():
+    """Проверка, что сервер жив. Без входа: её вызывает Docker и экран состояния сервера."""
     now = now_tz()
     return {
         "status": "ok",
@@ -134,31 +142,34 @@ async def dashboard_today(
     day: Annotated[date | None, Query(alias="date")] = None,
     session: AsyncSession = Depends(get_session),
 ):
+    """Журнал выбранного дня. Без даты отдаёт сегодня."""
     return await build_dashboard(session, day or today_in_zone())
 
 
 @router.get("/analytics/history")
 async def analytics_history(days: int = 7, session: AsyncSession = Depends(get_session)):
+    """Аналитика за 7 или 30 дней: точки графика и сводка периода."""
     if days not in (7, 30):
         raise HTTPException(status_code=422, detail="days должен быть 7 или 30")
     settings = await ensure_settings(session)
     end = today_in_zone()
     start = end - timedelta(days=days - 1)
-    grouped: dict = {}
+    entries_by_day: dict = {}
     for row in await entries_between(session, start, end):
-        grouped.setdefault(row.consumed_date, []).append(row)
-    water = await water_between(session, start, end)
-    return build_history(start, days, grouped, water, settings)
+        entries_by_day.setdefault(row.consumed_date, []).append(row)
+    water_by_day = await water_between(session, start, end)
+    return build_history(start, days, entries_by_day, water_by_day, settings)
 
 
 @router.get("/analytics/month")
 async def analytics_month(month: str, session: AsyncSession = Depends(get_session)):
+    """Калории по дням месяца для календаря аналитики."""
     if not MONTH_RE.fullmatch(month):
         raise HTTPException(status_code=422, detail="month должен быть вида YYYY-MM")
     settings = await ensure_settings(session)
-    year, number = (int(part) for part in month.split("-"))
-    start = date(year, number, 1)
-    end = date(year + number // 12, number % 12 + 1, 1) - timedelta(days=1)
+    year, month_number = (int(part) for part in month.split("-"))
+    start = date(year, month_number, 1)
+    end = date(year + month_number // 12, month_number % 12 + 1, 1) - timedelta(days=1)
     totals = await calories_by_day(session, start, end)
     return {
         "month": month,
@@ -175,23 +186,32 @@ async def analytics_month(month: str, session: AsyncSession = Depends(get_sessio
 
 @router.get("/settings")
 async def get_settings_row(session: AsyncSession = Depends(get_session)):
+    """Текущие нормы и вес."""
     return settings_payload(await ensure_settings(session))
 
 
 @router.patch("/settings")
 async def patch_settings(body: SettingsPatch, request: Request, session: AsyncSession = Depends(get_session)):
-    row = await ensure_settings(session)
-    row.current_weight_kg = body.current_weight_kg
-    norms.apply(row, today_in_zone())
-    row.updated_at = now_tz()
+    """Записывает вес замером за сегодня и пересчитывает нормы."""
+    # Weight lives in the daily log: otherwise the midnight recalculation would put the last weigh-in back.
+    day = today_in_zone()
+    row = await session.get(WeightLog, day)
+    if row is None:
+        session.add(WeightLog(day=day, weight_kg=body.current_weight_kg, updated_at=now_tz()))
+    else:
+        row.weight_kg = body.current_weight_kg
+        row.updated_at = now_tz()
+    await session.flush()
+    await sync_current_weight(session)
     await session.commit()
-    await session.refresh(row)
-    await mirror_of(request).push_dates([today_in_zone()])
-    return settings_payload(row)
+    settings = await ensure_settings(session)
+    await mirror_of(request).push_dates([day])
+    return settings_payload(settings)
 
 
 @router.post("/entries/import")
 async def import_entries(request: Request):
+    """Импорт JSON с записями еды. При ошибке в любой записи ничего не сохраняется."""
     data = await request.body()
     if len(data) > MAX_IMPORT_BYTES:
         raise HTTPException(status_code=400, detail="Файл больше 5 МБ")
@@ -214,6 +234,7 @@ async def import_entries(request: Request):
 
 
 def entry_raw(body: EntryCreate, default_recorded: datetime) -> dict:
+    """Собирает запись журнала: время, день и поля порции в том виде, в каком они хранятся."""
     recorded = as_zone(body.recorded_at or default_recorded).replace(microsecond=0)
     consumed = body.consumed_date or recorded.date()
     if recorded.date() != consumed:
@@ -226,18 +247,20 @@ def entry_raw(body: EntryCreate, default_recorded: datetime) -> dict:
     return raw
 
 
-async def canonical(session: AsyncSession, body: EntryCreate) -> EntryCreate:
+async def with_catalog_name(session: AsyncSession, body: EntryCreate) -> EntryCreate:
+    """Подменяет название на каноническое из каталога, чтобы в журнале было одно имя продукта."""
     return body.model_copy(update={"item_name": await catalog.resolve(session, body.item_name, body.entry_type)})
 
 
 async def create_entry_row(session: AsyncSession, body: EntryCreate) -> dict:
+    """Создаёт запись. Повтор с тем же client_id из офлайн-очереди возвращает уже созданную запись."""
     if body.client_id:
         existing = await session.scalar(
             select(NutritionEntry).where(NutritionEntry.raw_json["client_id"].astext == body.client_id).limit(1)
         )
         if existing is not None:
             return canonical_entry(existing)
-    body = await canonical(session, body)
+    body = await with_catalog_name(session, body)
     raw = entry_raw(body, now_tz())
     entry = EntryIn.model_validate(raw)
     entry.id = allocate_entry_id(entry.recorded_at, await taken_ids_for(session, [entry]))
@@ -249,6 +272,7 @@ async def create_entry_row(session: AsyncSession, body: EntryCreate) -> dict:
 
 @router.post("/entries", status_code=201)
 async def create_entry(body: EntryCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    """Записывает еду или напиток и обновляет зеркало этого дня."""
     raw = await create_entry_row(session, body)
     await mirror_of(request).push_dates([date.fromisoformat(raw["consumed_date"])])
     return raw
@@ -256,11 +280,12 @@ async def create_entry(body: EntryCreate, request: Request, session: AsyncSessio
 
 @router.put("/entries/{entry_id}")
 async def update_entry(entry_id: str, body: EntryCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    """Переписывает запись. Если сменился день, обновляет зеркала обоих дней."""
     row = await session.get(NutritionEntry, entry_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Запись не найдена")
     previous_day = row.consumed_date
-    raw = {"id": entry_id, **entry_raw(await canonical(session, body), row.recorded_at)}
+    raw = {"id": entry_id, **entry_raw(await with_catalog_name(session, body), row.recorded_at)}
     await upsert_entry(session, EntryIn.model_validate(raw), raw)
     await session.commit()
     await mirror_of(request).push_dates([previous_day, date.fromisoformat(raw["consumed_date"])])
@@ -269,6 +294,7 @@ async def update_entry(entry_id: str, body: EntryCreate, request: Request, sessi
 
 @router.delete("/entries/{entry_id}", status_code=204)
 async def delete_entry(entry_id: str, request: Request, session: AsyncSession = Depends(get_session)):
+    """Удаляет запись и обновляет зеркало её дня."""
     row = await session.get(NutritionEntry, entry_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Запись не найдена")
@@ -281,6 +307,7 @@ async def delete_entry(entry_id: str, request: Request, session: AsyncSession = 
 
 @router.post("/water")
 async def change_water(body: WaterDelta, request: Request, session: AsyncSession = Depends(get_session)):
+    """Добавляет или снимает воду, налитую вручную, и отдаёт обновлённый день."""
     await add_water(session, body.date, body.delta_ml)
     await session.commit()
     await mirror_of(request).push_dates([body.date])
@@ -289,11 +316,13 @@ async def change_water(body: WaterDelta, request: Request, session: AsyncSession
 
 @router.get("/weights")
 async def list_weights(session: AsyncSession = Depends(get_session)):
+    """Все замеры веса по дням для графика динамики."""
     return {"weights": [{"date": row.day.isoformat(), "weight_kg": num(row.weight_kg)} for row in await all_weights(session)]}
 
 
 @router.put("/weights/{day}")
 async def put_weight(day: date, body: WeightIn, request: Request, session: AsyncSession = Depends(get_session)):
+    """Сохраняет замер за день. Последний замер становится текущим весом и пересчитывает нормы."""
     row = await session.get(WeightLog, day)
     if row is None:
         session.add(WeightLog(day=day, weight_kg=body.weight_kg, updated_at=now_tz()))
@@ -309,6 +338,7 @@ async def put_weight(day: date, body: WeightIn, request: Request, session: Async
 
 @router.delete("/weights/{day}", status_code=204)
 async def delete_weight(day: date, request: Request, session: AsyncSession = Depends(get_session)):
+    """Удаляет замер и заново берёт текущий вес из оставшихся замеров."""
     row = await session.get(WeightLog, day)
     if row is None:
         raise HTTPException(status_code=404, detail="Замер не найден")
@@ -322,6 +352,7 @@ async def delete_weight(day: date, request: Request, session: AsyncSession = Dep
 
 @router.get("/presets")
 async def list_presets(session: AsyncSession = Depends(get_session)):
+    """Сохранённые пресеты для быстрого добавления в журнал."""
     return {"presets": [preset_payload(row) for row in await all_presets(session)]}
 
 
@@ -331,6 +362,7 @@ async def journal_presets(
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     session: AsyncSession = Depends(get_session),
 ):
+    """Частые продукты из журнала, которых ещё нет среди пресетов."""
     since = today_in_zone() - timedelta(days=days - 1)
     entries = await session.scalars(
         select(NutritionEntry).where(NutritionEntry.consumed_date >= since).order_by(NutritionEntry.recorded_at.desc())
@@ -340,6 +372,7 @@ async def journal_presets(
 
 @router.post("/presets", status_code=201)
 async def create_preset(body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    """Сохраняет новый пресет."""
     row = Preset(**body.model_dump(), created_at=now_tz())
     session.add(row)
     await session.commit()
@@ -350,6 +383,7 @@ async def create_preset(body: PresetCreate, request: Request, session: AsyncSess
 
 @router.put("/presets/{preset_id}")
 async def update_preset(preset_id: int, body: PresetCreate, request: Request, session: AsyncSession = Depends(get_session)):
+    """Обновляет сохранённый пресет."""
     row = await session.get(Preset, preset_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Пресет не найден")
@@ -363,6 +397,7 @@ async def update_preset(preset_id: int, body: PresetCreate, request: Request, se
 
 @router.delete("/presets/{preset_id}", status_code=204)
 async def delete_preset(preset_id: int, request: Request, session: AsyncSession = Depends(get_session)):
+    """Удаляет пресет. Записи журнала, созданные из него, остаются."""
     row = await session.get(Preset, preset_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Пресет не найден")
@@ -374,6 +409,7 @@ async def delete_preset(preset_id: int, request: Request, session: AsyncSession 
 
 @router.post("/presets/{preset_id}/apply", status_code=201)
 async def apply_preset(preset_id: int, body: PresetApply, request: Request, session: AsyncSession = Depends(get_session)):
+    """Добавляет порцию из пресета в журнал выбранного дня."""
     row = await session.get(Preset, preset_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Пресет не найден")
@@ -386,6 +422,7 @@ async def apply_preset(preset_id: int, body: PresetApply, request: Request, sess
 
 @router.post("/dev/reset")
 async def dev_reset():
+    """Заново наполняет тестовую схему демо-данными. В обычном режиме недоступен."""
     if not dev_mode.get():
         raise HTTPException(status_code=400, detail="Пересоздать можно только тестовые данные в dev-режиме")
     count = await reseed()
@@ -394,24 +431,28 @@ async def dev_reset():
 
 @router.post("/sync/now")
 async def sync_now(request: Request):
+    """Сразу пишет все дни в резервную базу, Drive и GitHub."""
     result = await mirror_of(request).push_all("manual_backup")
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
 @router.post("/sync/restore-all")
 async def restore_all(request: Request):
+    """Восстанавливает основную базу из резервной."""
     result = await mirror_of(request).restore_all()
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
 @router.post("/sync/inbox")
 async def sync_inbox(request: Request):
+    """Забирает заметки Gemini из папки Drive и записывает их в журнал."""
     result = await mirror_of(request).import_inbox()
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
 @router.get("/sync/export")
 async def export_full(request: Request):
+    """Скачивает полный бэкап одним JSON-файлом."""
     document = await mirror_of(request).export_full()
     name = f"anemobook-{today_in_zone().isoformat()}.json"
     return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{name}"'})
@@ -419,6 +460,7 @@ async def export_full(request: Request):
 
 @router.post("/sync/restore-file")
 async def restore_file(request: Request):
+    """Восстанавливает данные из загруженного JSON. При ошибке текущие данные не трогает."""
     data = await request.body()
     if len(data) > MAX_RESTORE_BYTES:
         raise HTTPException(status_code=400, detail=f"Файл больше {MAX_RESTORE_BYTES // (1024 * 1024)} МБ")
@@ -435,7 +477,7 @@ WIPE_CONFIRM = "удалить данные о питании"
 
 @router.post("/sync/wipe-nutrition")
 async def wipe_nutrition(body: dict, request: Request):
-    """Irreversible: food, water, presets, chat and products go away everywhere, backups included."""
+    """Стирает еду, воду, пресеты, чат и продукты везде, включая бэкапы. Отменить нельзя."""
     if body.get("confirm") != WIPE_CONFIRM:
         raise HTTPException(status_code=400, detail=f"Нужно подтверждение: confirm = «{WIPE_CONFIRM}»")
     result = await mirror_of(request).wipe_nutrition()
@@ -444,18 +486,21 @@ async def wipe_nutrition(body: dict, request: Request):
 
 @router.post("/sync/restore-drive")
 async def restore_drive(request: Request):
+    """Восстанавливает данные с Google Drive и пересобирает резервную базу."""
     result = await mirror_of(request).restore_from_drive()
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
 @router.post("/sync/restore-github")
 async def restore_github(request: Request):
+    """Восстанавливает данные с GitHub и пересобирает резервную базу."""
     result = await mirror_of(request).restore_from_github()
     return {"status": result.status, "items_processed": result.items_processed, "details": result.details}
 
 
 @router.get("/sync/status")
 async def sync_status(request: Request, session: AsyncSession = Depends(get_session)):
+    """Состояние бэкапов для настроек: последний импорт, резервная база, Drive и GitHub."""
     last_import = await latest_log(session, IMPORT_TYPES)
     last_backup_log = await latest_log(session, BACKUP_TYPES)
     try:
@@ -482,6 +527,7 @@ async def sync_status(request: Request, session: AsyncSession = Depends(get_sess
 
 
 def drive_payload(drive, inbox) -> dict:
+    """Состояние очереди Drive и последней проверки инбокса."""
     inbox_state = {
         "checked_at": iso_seconds(inbox.checked_at) if inbox.checked_at else None,
         "error": inbox.error,
@@ -500,6 +546,7 @@ def drive_payload(drive, inbox) -> dict:
 
 
 def github_payload(github) -> dict:
+    """Состояние очереди GitHub-бэкапа и имя закрытого репозитория."""
     if github is None or not github.enabled:
         return {"enabled": False, "last_success_at": None, "last_error": "", "pending_days": 0, "repo": ""}
     status = github.status

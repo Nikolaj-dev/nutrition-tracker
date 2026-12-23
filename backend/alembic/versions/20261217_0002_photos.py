@@ -18,6 +18,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Добавляет прежнее хранение фото еды с Drive."""
     op.add_column("nutrition_entries", sa.Column("photo_file_id", sa.String(length=128), nullable=True))
     op.create_table(
         "food_photos",
@@ -29,5 +30,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Убирает прежнее хранение фото еды."""
     op.drop_table("food_photos")
     op.drop_column("nutrition_entries", "photo_file_id")

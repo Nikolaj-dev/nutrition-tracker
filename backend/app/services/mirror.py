@@ -1,3 +1,5 @@
+"""Зеркала дней: резервная база, Drive и GitHub. Отсюда же восстановление, экспорт и очистка."""
+
 import asyncio
 import logging
 from dataclasses import dataclass, field
@@ -37,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class MirrorResult:
+    """Итог операции бэкапа или импорта для ответа API и журнала синхронизации."""
+
     status: str
     items_processed: int
     details: str
@@ -63,11 +67,14 @@ SYNC_TITLES = {
 
 
 def clip(text: str) -> str:
+    """Сжимает текст операции до одной короткой строки журнала."""
     return " ".join(str(text).split())[:2000]
 
 
 @dataclass
 class InboxStatus:
+    """Когда последний раз смотрели инбокс Drive, была ли ошибка и сколько записей уже забрали."""
+
     checked_at: datetime | None = None
     error: str = ""
     imported_total: int = 0
@@ -75,13 +82,17 @@ class InboxStatus:
 
 
 class MirrorService:
+    """Единственная точка, через которую журнал попадает в резервные копии."""
+
     def __init__(self, drive: DriveBackup | None = None, github: GithubBackup | None = None) -> None:
+        """Связывает зеркала с очередями Drive и GitHub."""
         self.lock = asyncio.Lock()
         self.drive = drive
         self.github = github
         self.inbox = InboxStatus()
 
     async def _log(self, sync_type: str, status: str, items_processed: int, details: str) -> None:
+        """Пишет итог операции в журнал синхронизации и в события приложения."""
         if not dev_mode.get():
             ok = status == "success"
             log_event("app", "info" if ok else "error", f"{SYNC_TITLES.get(sync_type, sync_type)}: {'готово' if ok else 'ошибка'}", clip(details), {"Обработано": items_processed})
@@ -89,6 +100,7 @@ class MirrorService:
             await add_log(session, sync_type, status, items_processed, clip(details))
 
     async def import_text(self, text: str) -> MirrorResult:
+        """Разбирает JSON записей, сохраняет их и обновляет зеркала затронутых дней."""
         parsed = parse_entries(text)
         async with self.lock:
             async with SessionLocal() as session:
@@ -106,7 +118,7 @@ class MirrorService:
         return MirrorResult("success", len(parsed), details, dates, backup.status, backup.details)
 
     async def push_dates(self, days: list[date], photos: bool = False) -> MirrorResult:
-        """photos=True also re-uploads the user's product photos — only when they or product names changed."""
+        """Обновляет зеркала указанных дней. Фото продуктов пересылает только когда менялись фото или названия."""
         async with self.lock:
             result = await self._push_unlocked(sorted(set(days)), photos=photos)
         if result.status == "error":
@@ -114,6 +126,7 @@ class MirrorService:
         return result
 
     async def push_all(self, sync_type: str = "manual_backup") -> MirrorResult:
+        """Пересобирает все зеркала и отправляет их в резервные копии."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         async with self.lock:
@@ -122,6 +135,7 @@ class MirrorService:
         return result
 
     async def _push_all_unlocked(self, to_drive: bool) -> MirrorResult:
+        """Собирает дни основной и резервной баз и пишет их заново."""
         try:
             async with SessionLocal() as session:
                 days = await dates_with_data(session)
@@ -132,12 +146,14 @@ class MirrorService:
         return await self._push_unlocked(sorted(days), to_drive, photos=True)
 
     async def scheduled(self) -> None:
+        """Плановый бэкап по расписанию. Сбой пишется в журнал, сервер продолжает работать."""
         try:
             await self.push_all("scheduled_backup")
         except Exception as exc:
             log_event("app", "error", "Плановый бэкап упал", str(exc)[:300], error_details(exc))
 
     async def restore_all(self) -> MirrorResult:
+        """Восстанавливает основную базу из резервной."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         async with self.lock:
@@ -146,6 +162,7 @@ class MirrorService:
         return result
 
     async def restore_from_github(self) -> MirrorResult:
+        """Восстанавливает данные с GitHub."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         if self.github is None or not self.github.enabled:
@@ -156,6 +173,7 @@ class MirrorService:
         return result
 
     async def _restore_github_unlocked(self) -> MirrorResult:
+        """Читает GitHub, записывает данные и пересобирает резервную базу."""
         try:
             files, documents = await self.github.fetch_all()
             days = [parse_mirror(day, payload) for day, payload in sorted(files.items())]
@@ -171,6 +189,7 @@ class MirrorService:
         return result
 
     async def restore_from_drive(self) -> MirrorResult:
+        """Восстанавливает данные с Google Drive."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         if self.drive is None or not self.drive.enabled:
@@ -181,6 +200,7 @@ class MirrorService:
         return result
 
     async def _restore_drive_unlocked(self) -> MirrorResult:
+        """Читает Drive, записывает данные и пересобирает резервную базу."""
         try:
             files, documents = await self.drive.fetch_all()
             days = [parse_mirror(day, payload) for day, payload in sorted(files.items())]
@@ -197,7 +217,7 @@ class MirrorService:
         return result
 
     async def import_inbox(self) -> MirrorResult:
-        """Imports notes Gemini left on Drive and trashes each one that made it into the database."""
+        """Импортирует заметки Gemini с Drive и убирает в корзину те, что удалось записать."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         if self.drive is None or not self.drive.enabled:
@@ -236,12 +256,14 @@ class MirrorService:
         return MirrorResult("error" if failed else "success", imported, details, sorted(dates))
 
     async def scheduled_inbox(self) -> None:
+        """Проверка инбокса по расписанию."""
         try:
             await self.import_inbox()
         except Exception as exc:
             log_event("app", "error", "Проверка инбокса Drive упала", str(exc)[:300], error_details(exc))
 
     async def mirror_stats(self) -> tuple[int, datetime | None]:
+        """Сколько дней лежит в резервной базе и когда её последний раз обновляли."""
         if dev_mode.get():
             return 0, None
         async with BackupSessionLocal() as backup:
@@ -250,6 +272,7 @@ class MirrorService:
         return int(count or 0), latest
 
     async def _push_unlocked(self, days: list[date], to_drive: bool = True, photos: bool = False) -> MirrorResult:
+        """Пишет зеркала дней в резервную базу и ставит их в очередь Drive и GitHub."""
         if dev_mode.get():
             return MirrorResult("success", 0, DEV_BACKUP_SKIPPED, days, "success", DEV_BACKUP_SKIPPED)
         try:
@@ -302,6 +325,7 @@ class MirrorService:
         return MirrorResult("success", written, details, days, "success", details)
 
     async def _restore_unlocked(self) -> MirrorResult:
+        """Читает резервную базу и заменяет ею основную."""
         try:
             async with BackupSessionLocal() as backup:
                 mirrors = list(await backup.scalars(select(DailyMirror).order_by(DailyMirror.day)))
@@ -314,7 +338,7 @@ class MirrorService:
         return await self._apply_restore(days, documents)
 
     async def export_full(self) -> dict:
-        """The whole database in one document: every day as its backup mirror, plus settings, presets, products and photos."""
+        """Вся база одним документом: зеркало каждого дня, настройки, пресеты, продукты и фото."""
         generated = now_tz()
         async with self.lock:
             async with SessionLocal() as session:
@@ -329,7 +353,7 @@ class MirrorService:
         }
 
     async def restore_from_file(self, document) -> MirrorResult:
-        """Replaces entries, water, weight (and presets, settings, products when present) with the file; backups follow."""
+        """Заменяет журнал содержимым файла. Если файл битый, текущие данные не трогает."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         try:
@@ -348,10 +372,7 @@ class MirrorService:
         return result
 
     async def wipe_nutrition(self) -> MirrorResult:
-        """Deletes food, drinks, water, presets, chat and the product catalogue; weight and settings stay.
-
-        Every day known to the main DB, the backup DB or Drive is pushed again, so backups keep only the weight.
-        """
+        """Удаляет еду, воду, пресеты, чат и каталог. Вес и настройки остаются, бэкапы пересобираются."""
         if dev_mode.get():
             return MirrorResult("error", 0, DEV_BACKUP_SKIPPED)
         async with self.lock:
@@ -380,6 +401,7 @@ class MirrorService:
         return MirrorResult(status, int(entries or 0), details, sorted(days), result.backup_status, result.backup_details)
 
     async def _apply_restore(self, days: list[dict], documents: dict) -> MirrorResult:
+        """Заменяет записи, воду и вес восстановленными днями и документами бэкапа."""
         entry_count = 0
         try:
             async with SessionLocal() as session:
@@ -414,7 +436,7 @@ class MirrorService:
 
 
 async def collect(days: list[date], generated: datetime, photos: bool) -> tuple[dict[date, dict | None], dict]:
-    """Day mirrors (None for a day with nothing left) and the shared documents, as they go to the backups."""
+    """Зеркала дней и общие документы в том виде, в каком они уходят в бэкап. Пустой день помечается на удаление."""
     async with SessionLocal() as session:
         settings = await ensure_settings(session)
         payloads: dict[date, dict | None] = {}
@@ -437,7 +459,7 @@ async def collect(days: list[date], generated: datetime, photos: bool) -> tuple[
 
 
 def parse_full_backup(document) -> tuple[list[dict], dict]:
-    """(days, documents) from a whole-database file; ValueError when it is not one."""
+    """Дни и документы из файла полной копии. Если это не такой файл, бросает ошибку."""
     if not isinstance(document, dict) or document.get("format") != FULL_FORMAT:
         raise ValueError(f"Это не файл полной копии AnemoBook (нужно поле format = «{FULL_FORMAT}»)")
     raw_days = document.get("days")
@@ -456,6 +478,7 @@ def parse_full_backup(document) -> tuple[list[dict], dict]:
 
 
 def parse_mirror(day: date, payload: dict) -> dict:
+    """Разбирает зеркало одного дня: записи, ручная вода, вес и нормы на тот день."""
     if not isinstance(payload, dict) or not isinstance(payload.get("entries"), list):
         raise ValueError(f"{day.isoformat()}: нет массива entries")
     entries = []
@@ -474,6 +497,7 @@ def parse_mirror(day: date, payload: dict) -> dict:
 
 
 def newest_targets(days: list[dict]) -> dict:
+    """Нормы из самого свежего дня, если отдельного файла настроек в бэкапе нет."""
     for day in reversed(days):
         if day["targets"]:
             return day["targets"]
@@ -481,6 +505,7 @@ def newest_targets(days: list[dict]) -> dict:
 
 
 async def apply_settings(session, document: dict | None, days: list[dict]) -> None:
+    """Возвращает нормы и вес из бэкапа. Потом текущий вес всё равно берётся из последнего замера."""
     source = document if isinstance(document, dict) else newest_targets(days)
     if not source:
         return

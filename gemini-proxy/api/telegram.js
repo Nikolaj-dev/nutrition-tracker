@@ -18,18 +18,20 @@ const METHODS = new Set([
 const BOT_TOKEN = /^\d+:[\w-]{30,}$/;
 const FILE_PATH = /^[\w-]+\/[\w.-]+$/;
 
+/** tokenMatches — сверка заголовка x-proxy-token с PROXY_TOKEN без утечки по времени. Пустой секрет или не строка считаются отказом. */
 function tokenMatches(received) {
   const expected = process.env.PROXY_TOKEN || "";
   if (!expected || typeof received !== "string") return false;
-  const a = Buffer.from(received);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  const receivedBytes = Buffer.from(received);
+  const expectedBytes = Buffer.from(expected);
+  return receivedBytes.length === expectedBytes.length && timingSafeEqual(receivedBytes, expectedBytes);
 }
 
+/** handler — Vercel-прокси к Telegram Bot API: POST разрешённого метода или GET файла, токен бота приходит в заголовке. */
 export default async function handler(req, res) {
   if (!tokenMatches(req.headers["x-proxy-token"])) return res.status(401).json({ error: "unauthorized" });
-  const bot = String(req.headers["x-telegram-token"] || "");
-  if (!BOT_TOKEN.test(bot)) return res.status(400).json({ error: "bot token is missing or malformed" });
+  const botToken = String(req.headers["x-telegram-token"] || "");
+  if (!BOT_TOKEN.test(botToken)) return res.status(400).json({ error: "bot token is missing or malformed" });
 
   const method = String(req.query.method || "");
   const file = String(req.query.file || "");
@@ -37,11 +39,11 @@ export default async function handler(req, res) {
   let init;
   if (method) {
     if (req.method !== "POST" || !METHODS.has(method)) return res.status(400).json({ error: "method is not allowed" });
-    url = `${UPSTREAM}/bot${bot}/${method}`;
+    url = `${UPSTREAM}/bot${botToken}/${method}`;
     init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req.body ?? {}) };
   } else if (file) {
     if (req.method !== "GET" || !FILE_PATH.test(file)) return res.status(400).json({ error: "file path is not allowed" });
-    url = `${UPSTREAM}/file/bot${bot}/${file}`;
+    url = `${UPSTREAM}/file/bot${botToken}/${file}`;
     init = { method: "GET" };
   } else {
     return res.status(400).json({ error: "method or file is required" });

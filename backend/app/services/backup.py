@@ -1,3 +1,5 @@
+"""Сборка JSON дневного зеркала и документов бэкапа из строк базы."""
+
 from datetime import date, datetime
 
 from app.core.timeutil import iso_seconds, month_cluster, num, week_cluster
@@ -18,6 +20,7 @@ TARGET_KEYS = (
 
 
 def canonical_entry(entry) -> dict:
+    """Запись журнала в формате импорта. Этим же видом запись уходит в API и в зеркало дня."""
     return {
         "id": entry.id,
         "recorded_at": iso_seconds(entry.recorded_at),
@@ -37,14 +40,17 @@ def canonical_entry(entry) -> dict:
 
 
 def targets_of(settings) -> dict:
+    """Только нормы, без веса. Кладутся в зеркало дня, чтобы видеть, от каких целей считался день."""
     return {key: getattr(settings, key) for key in TARGET_KEYS}
 
 
 def settings_document(settings) -> dict:
+    """Цели и текущий вес для общего документа бэкапа."""
     return {**targets_of(settings), "current_weight_kg": num(settings.current_weight_kg)}
 
 
 def preset_document(preset) -> dict:
+    """Пресет в JSON для списка, бэкапа и добавления в журнал."""
     return {
         "name": preset.name,
         "entry_type": preset.entry_type,
@@ -68,6 +74,7 @@ def build_daily_backup(
     water_extra_ml: int = 0,
     weight_kg: float | None = None,
 ) -> dict:
+    """Полное зеркало дня: записи, вода, вес, цели и посчитанные итоги."""
     ordered = sorted(entries, key=entry_sort_key)
     return {
         "backup_version": BACKUP_VERSION,

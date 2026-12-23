@@ -1,3 +1,5 @@
+"""Запуск миграций Alembic: адрес базы берётся из настроек приложения."""
+
 from logging.config import fileConfig
 
 from alembic import context
@@ -15,11 +17,13 @@ target_metadata = Base.metadata
 
 
 def database_url() -> str:
+    """Адрес основной базы для синхронного драйвера, которым пользуется Alembic."""
     url = get_settings().database_url
     return url.replace("postgresql+asyncpg", "postgresql+psycopg")
 
 
 def run_migrations_offline() -> None:
+    """Печатает SQL миграций без подключения к базе."""
     context.configure(
         url=database_url(),
         target_metadata=target_metadata,
@@ -31,6 +35,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """Применяет миграции к живой базе."""
     section = config.get_section(config.config_ini_section, {})
     section["sqlalchemy.url"] = database_url()
     connectable = engine_from_config(section, prefix="sqlalchemy.", poolclass=pool.NullPool)

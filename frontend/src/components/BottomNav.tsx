@@ -9,6 +9,7 @@ const ITEMS: { tab: Tab; icon: IconName; label: string }[] = [
   { tab: "settings", icon: "settings", label: "Настройки" },
 ];
 
+/** BottomNav — нижняя панель вкладок. Подсвечивает текущую и сообщает родителю о выборе. */
 export function BottomNav({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
   return (
     <nav className="bottom-nav">

@@ -17,6 +17,7 @@ type SpeechResult = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
 type Recognizer = { lang: string; interimResults: boolean; start: () => void; onresult: ((event: SpeechResult) => void) | null; onend: (() => void) | null };
 type RecognizerClass = new () => Recognizer;
 
+/** speechClass — конструктор распознавания речи браузера, стандартный или webkit. Если API нет, голосовой ввод скрыт. */
 function speechClass(): RecognizerClass | null {
   const scope = window as unknown as { SpeechRecognition?: RecognizerClass; webkitSpeechRecognition?: RecognizerClass };
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
@@ -30,6 +31,7 @@ const SOURCE_LABEL: Record<NonNullable<ChatItem["source"]>, string> = {
 
 type Props = Shared & { onClose: () => void };
 
+/** ChatTab — полноэкранный чат с Gemini: текст, фото и голос, ответ сразу записывает еду в журнал выбранного дня. */
 export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [configured, setConfigured] = useState(true);
@@ -65,12 +67,14 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
   }, [messages, pending, error]);
 
+  /** openJournal — закрывает чат без жеста «назад» и открывает журнал выбранного дня записи. */
   function openJournal(day: string) {
     back.release();
     setDate(day);
     goTo("journal");
   }
 
+  /** send — отправляет текст и/или фото; пока ждёт ответ, показывает пузырь «отправка» и точки набора. */
   async function send(event?: FormEvent) {
     event?.preventDefault();
     const clean = text.trim();
@@ -92,6 +96,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
     }
   }
 
+  /** pickPhoto — сжимает выбранное фото блюда и прикрепляет его к следующему сообщению. */
   async function pickPhoto(files: FileList | null) {
     const file = files?.[0];
     if (!file) return;
@@ -102,6 +107,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
     }
   }
 
+  /** listen — разовое распознавание речи на русском; расшифровку дописывает в поле ввода. */
   function listen() {
     if (!Speech || listening) return;
     const recognizer = new Speech();
@@ -113,6 +119,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
     recognizer.start();
   }
 
+  /** clear — после подтверждения очищает историю чата; записи журнала остаются. */
   async function clear() {
     if (!window.confirm("Очистить историю чата? Записи в журнале останутся.")) return;
     try {
@@ -125,6 +132,7 @@ export function ChatTab({ date, setDate, goTo, toast, onClose }: Props) {
 
   const isToday = date === todayKey();
   const status = !configured ? "Gemini не настроен на сервере" : pending ? "печатает…" : "в сети";
+  /** canSend — можно отправить: есть текст или фото и Gemini сейчас не отвечает. */
   const canSend = (text.trim() !== "" || photo !== null) && !pending;
 
   return (

@@ -1,9 +1,13 @@
+"""Настройки сервера из переменных окружения и файла .env."""
+
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Все параметры запуска: базы, вход, Gemini, Drive, GitHub и Telegram."""
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     tz: str = "Asia/Qyzylorda"
@@ -43,4 +47,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """Один экземпляр настроек на процесс: повторное чтение .env не нужно."""
     return Settings()
