@@ -49,20 +49,20 @@ def settings_document(settings) -> dict:
     return {**targets_of(settings), "current_weight_kg": num(settings.current_weight_kg)}
 
 
-def preset_document(preset) -> dict:
+def dish_document(dish) -> dict:
     """Блюдо меню в JSON для списка, бэкапа и добавления в журнал."""
     return {
-        "name": preset.name,
-        "entry_type": preset.entry_type,
-        "amount_text": preset.amount_text,
-        "grams_est": num(preset.grams_est),
-        "calories": num(preset.calories),
-        "calories_dev": num(preset.calories_dev),
-        "protein": num(preset.protein),
-        "fat": num(preset.fat),
-        "carbs": num(preset.carbs),
-        "fiber": num(preset.fiber),
-        "water_ml": num(preset.water_ml) if getattr(preset, "water_ml", None) is not None else None,
+        "name": dish.name,
+        "entry_type": dish.entry_type,
+        "amount_text": dish.amount_text,
+        "grams_est": num(dish.grams_est),
+        "calories": num(dish.calories),
+        "calories_dev": num(dish.calories_dev),
+        "protein": num(dish.protein),
+        "fat": num(dish.fat),
+        "carbs": num(dish.carbs),
+        "fiber": num(dish.fiber),
+        "water_ml": num(dish.water_ml) if getattr(dish, "water_ml", None) is not None else None,
     }
 
 

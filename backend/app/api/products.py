@@ -3,18 +3,21 @@
 import base64
 import binascii
 import hashlib
-from typing import Literal
+from datetime import timedelta
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.timeutil import now_tz
+from app.core.timeutil import now_tz, today_in_zone
 from app.db.models import NutritionEntry, Product
 from app.db.session import MainSessionLocal, get_session
 from app.services import catalog
+from app.services.frequent import frequent_foods
 from app.services.product_images import finder, sniff
+from app.services.repository import all_dishes
 
 router = APIRouter()
 
@@ -59,6 +62,20 @@ async def main_product(session: AsyncSession, name: str) -> Product:
     if product is None:
         raise HTTPException(status_code=404, detail="Продукта нет в основном каталоге")
     return product
+
+
+@router.get("/products/from-journal")
+async def journal_products(
+    days: Annotated[int, Query(ge=1, le=365)] = 90,
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    session: AsyncSession = Depends(get_session),
+):
+    """Частые продукты из журнала, которых ещё нет среди блюд меню."""
+    since = today_in_zone() - timedelta(days=days - 1)
+    entries = await session.scalars(
+        select(NutritionEntry).where(NutritionEntry.consumed_date >= since).order_by(NutritionEntry.recorded_at.desc())
+    )
+    return {"items": frequent_foods(entries, await all_dishes(session), limit)}
 
 
 @router.get("/products")

@@ -13,9 +13,9 @@ import type {
   LogSource,
   Month,
   NetworkState,
+  Dish,
+  DishDraft,
   PhotoUpload,
-  Preset,
-  PresetDraft,
   Product,
   ServerHealth,
   ServicesCheck,
@@ -286,8 +286,8 @@ export const api = {
     mutate<void>({ method: "DELETE", path: `/api/weights/${date}`, label: `удаление веса за ${date}` }, () =>
       patchWeights(isDevMode(), (weights) => weights.filter((item) => item.date !== date)),
     ),
-  /** presets — блюда меню. Путь и ключ ответа остаются presets, чтобы старые копии читались. */
-  presets: () => cached<{ presets: Preset[] }>("/api/presets"),
+  /** menu — блюда меню. */
+  menu: () => cached<{ dishes: Dish[] }>("/api/menu"),
   /** chatHistory — переписка с Gemini и флаг, настроен ли ключ. */
   chatHistory: () => request<{ configured: boolean; messages: ChatMessage[] }>("/api/chat"),
   /** chatSend — отправляет текст или фото в чат, сервер может сразу записать еду в журнал. */
@@ -295,23 +295,23 @@ export const api = {
   /** chatClear — очищает историю чата, записи журнала не трогает. */
   chatClear: () => request<void>("/api/chat", { method: "DELETE" }),
   /** journalFoods — продукты из журнала для экрана продуктов. */
-  journalFoods: () => cached<{ items: JournalFood[] }>("/api/presets/from-journal"),
-  /** createPreset — сохраняет новое блюдо меню. */
-  createPreset: (body: PresetDraft) => request<Preset>("/api/presets", json("POST", body)),
-  /** updatePreset — обновляет существующее блюдо меню. */
-  updatePreset: (id: number, body: PresetDraft) => request<Preset>(`/api/presets/${id}`, json("PUT", body)),
-  /** deletePreset — удаляет блюдо меню. */
-  deletePreset: (id: number) => request<void>(`/api/presets/${id}`, { method: "DELETE" }),
-  /** applyPreset — добавляет блюдо меню в журнал за дату; в офлайне собирает запись из кэша меню. */
-  applyPreset: async (id: number, date: string): Promise<Entry> => {
+  journalFoods: () => cached<{ items: JournalFood[] }>("/api/products/from-journal"),
+  /** createDish — сохраняет новое блюдо меню. */
+  createDish: (body: DishDraft) => request<Dish>("/api/menu", json("POST", body)),
+  /** updateDish — обновляет существующее блюдо меню. */
+  updateDish: (id: number, body: DishDraft) => request<Dish>(`/api/menu/${id}`, json("PUT", body)),
+  /** deleteDish — удаляет блюдо меню. */
+  deleteDish: (id: number) => request<void>(`/api/menu/${id}`, { method: "DELETE" }),
+  /** applyDish — добавляет блюдо меню в журнал за дату; в офлайне собирает запись из кэша меню. */
+  applyDish: async (id: number, date: string): Promise<Entry> => {
     try {
-      if (outbox().length === 0) return await request<Entry>(`/api/presets/${id}/apply`, { ...json("POST", { date }), timeoutMs: GET_TIMEOUT_MS });
+      if (outbox().length === 0) return await request<Entry>(`/api/menu/${id}/apply`, { ...json("POST", { date }), timeoutMs: GET_TIMEOUT_MS });
     } catch (reason) {
       if (!(reason instanceof NetworkError)) throw reason;
     }
-    const preset = readCache<{ presets: Preset[] }>("/api/presets", isDevMode())?.presets.find((item) => item.id === id);
-    if (!preset) throw new NetworkError();
-    return api.createEntry(entryFromFood(preset, date));
+    const dish = readCache<{ dishes: Dish[] }>("/api/menu", isDevMode())?.dishes.find((item) => item.id === id);
+    if (!dish) throw new NetworkError();
+    return api.createEntry(entryFromFood(dish, date));
   },
   /** backupNow — ручной бэкап резервной базы, GitHub и Drive. */
   backupNow: () => request<SyncAction>("/api/sync/now", { method: "POST" }),

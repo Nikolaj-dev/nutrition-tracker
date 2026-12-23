@@ -14,7 +14,7 @@ from app.core.timeutil import ZONE, iso_seconds, now_tz, today_in_zone
 from app.db.models import ChatMessage
 from app.db.session import get_session
 from app.services import catalog, gemini
-from app.services.repository import all_presets
+from app.services.repository import all_dishes
 
 router = APIRouter()
 
@@ -86,11 +86,11 @@ async def run_chat(session: AsyncSession, text: str, image: gemini.ChatImage | N
     history = [(row.role, row.text) for row in reversed(recent)]
     dashboard = await build_dashboard(session, day)
     eaten_today = {key: dashboard[key] for key in ("protein", "fat", "carbs", "fiber", "liquid_ml")} | {"calories": dashboard["eaten_calories"]}
-    presets = list(await all_presets(session))
-    note = gemini.context_note(day, now, dashboard["targets"], eaten_today) + "\n" + gemini.presets_note(presets)
+    dishes = list(await all_dishes(session))
+    note = gemini.context_note(day, now, dashboard["targets"], eaten_today) + "\n" + gemini.menu_note(dishes)
     references = [
         gemini.Reference(row.name, row.grams_est, row.calories, row.calories_dev, row.protein, row.fat, row.carbs, row.fiber, row.water_ml)
-        for row in presets
+        for row in dishes
         if row.grams_est > 0
     ]
 

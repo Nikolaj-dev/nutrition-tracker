@@ -131,7 +131,7 @@ class WeightIn(BaseModel):
     weight_kg: float = Field(gt=0, le=500)
 
 
-class PresetCreate(BaseModel):
+class DishCreate(BaseModel):
     """Блюдо меню при создании и правке."""
 
     model_config = ConfigDict(extra="forbid")
@@ -155,14 +155,14 @@ class PresetCreate(BaseModel):
         return " ".join(value.split())
 
     @model_validator(mode="after")
-    def name_required(self) -> "PresetCreate":
+    def name_required(self) -> "DishCreate":
         """Блюдо без названия нельзя показать в списке."""
         if not self.name:
             raise ValueError("Название не может быть пустым")
         return self
 
 
-class PresetApply(BaseModel):
+class DishApply(BaseModel):
     """В какой день положить порцию блюда меню."""
 
     model_config = ConfigDict(extra="forbid")

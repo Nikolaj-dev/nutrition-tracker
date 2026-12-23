@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select, text
 
 from app.core.timeutil import ZONE, iso_seconds, now_tz, today_in_zone
 from app.db.base import Base
-from app.db.models import ChatMessage, NutritionEntry, Preset, SyncLog, UserSettings, WaterLog, WeightLog
+from app.db.models import ChatMessage, Dish, NutritionEntry, SyncLog, UserSettings, WaterLog, WeightLog
 from app.db.session import DEV_SCHEMA, SessionLocal, dev_engine
 from app.schemas.nutrition import EntryIn
 from app.services import norms
@@ -79,7 +79,7 @@ DRINKS = [
     Food("Апельсиновый сок", "250 мл", 250, 112, 2, 0.5, 26, entry_type="drink"),
     Food("Молоко 3,2%", "200 мл", 200, 118, 6, 6.4, 9.4, entry_type="drink"),
 ]
-PRESETS = [BREAKFASTS[0], LUNCHES[0], SNACKS[1], DRINKS[0]]
+DISHES = [BREAKFASTS[0], LUNCHES[0], SNACKS[1], DRINKS[0]]
 
 _ready = False
 _lock = asyncio.Lock()
@@ -157,7 +157,7 @@ async def reseed() -> int:
     seed = build_seed(today_in_zone(), random.Random(42))
     now = now_tz()
     async with SessionLocal() as session:
-        for model in (NutritionEntry, WaterLog, WeightLog, Preset, SyncLog, ChatMessage, UserSettings):
+        for model in (NutritionEntry, WaterLog, WeightLog, Dish, SyncLog, ChatMessage, UserSettings):
             await session.execute(delete(model))
         settings = default_settings()
         session.add(settings)
@@ -171,9 +171,9 @@ async def reseed() -> int:
         if seed["weights"]:
             settings.current_weight_kg = seed["weights"][max(seed["weights"])]
         norms.apply(settings, today_in_zone())
-        for food in PRESETS:
+        for food in DISHES:
             session.add(
-                Preset(
+                Dish(
                     name=food.name,
                     entry_type=food.entry_type,
                     amount_text=food.amount,

@@ -20,13 +20,13 @@ from app.services.gdrive import day_from_name
 API = "https://api.github.com"
 TIMEOUT = httpx.Timeout(40.0, connect=12.0)
 DEBOUNCE = 25
-DOCUMENT_FILES = {"_settings.json": "settings", "_presets.json": "presets", "_products.json": "products"}
+DOCUMENT_FILES = {"_settings.json": "settings", "_menu.json": "menu", "_presets.json": "presets", "_products.json": "products"}
 PHOTO_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 EXT_MIME = {ext: mime for mime, ext in PHOTO_EXT.items()}
 README = (
     "Закрытая копия данных AnemoBook.\n\n"
     "days/ — зеркало каждого дня (записи, вода, вес).\n"
-    "_settings.json, _presets.json, _products.json — цели, меню и каталог.\n"
+    "_settings.json, _menu.json, _products.json — цели, меню и каталог. Старые копии с _presets.json тоже читаются.\n"
     "photos/ — свои фото продуктов.\n\n"
     "Репозиторий должен оставаться закрытым: здесь личные записи о питании.\n"
 )
@@ -161,6 +161,8 @@ class GithubClient:
             for filename, key in DOCUMENT_FILES.items():
                 if key in documents:
                     await put(filename, json.dumps(documents[key], ensure_ascii=False, indent=2).encode("utf-8"))
+            if "menu" in documents and "_presets.json" in existing:
+                drop("_presets.json")
             if "photos" in documents:
                 keep: set[str] = set()
                 index = []

@@ -1,22 +1,22 @@
 import { useEffect, useState } from "react";
 import type { Shared } from "../App";
 import { api, messageOf, peekCache } from "../api";
-import { entryFromFood, toPreset } from "../foods";
+import { entryFromFood, toDish } from "../foods";
 import { dayMonth, ru } from "../format";
-import type { JournalFood, Preset, PresetDraft } from "../types";
+import type { Dish, DishDraft, JournalFood } from "../types";
 import { Icon } from "./Icons";
 import { NutritionForm, type Nutrition } from "./NutritionForm";
 import { ProductSheet } from "./ProductSheet";
 import { ProductThumb } from "./ProductThumb";
 import { Sheet } from "./Sheet";
 
-type SheetState = { kind: "new" } | { kind: "edit"; dish: Preset } | { kind: "product"; food: JournalFood } | null;
+type SheetState = { kind: "new" } | { kind: "edit"; dish: Dish } | { kind: "product"; food: JournalFood } | null;
 type View = "dishes" | "products";
 
 /** MenuTab — вкладка меню: блюда для быстрого добавления и отдельный экран продуктов. */
 export function MenuTab({ date, toast, deferDelete, active }: Shared & { active: boolean }) {
   const [view, setView] = useState<View>("dishes");
-  const [dishes, setDishes] = useState<Preset[] | null>(null);
+  const [dishes, setDishes] = useState<Dish[] | null>(null);
   const [foods, setFoods] = useState<JournalFood[] | null>(null);
   const [hiddenId, setHiddenId] = useState<number | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -25,8 +25,8 @@ export function MenuTab({ date, toast, deferDelete, active }: Shared & { active:
   /** load — параллельно грузит блюда меню и продукты из журнала. */
   async function load() {
     try {
-      const [saved, journal] = await Promise.all([api.presets(), api.journalFoods()]);
-      setDishes(saved.presets);
+      const [saved, journal] = await Promise.all([api.menu(), api.journalFoods()]);
+      setDishes(saved.dishes);
       setFoods(journal.items);
     } catch (reason) {
       setError(messageOf(reason, view === "products" ? "Не удалось загрузить продукты" : "Не удалось загрузить меню"));
@@ -35,33 +35,33 @@ export function MenuTab({ date, toast, deferDelete, active }: Shared & { active:
 
   useEffect(() => {
     if (!active) return;
-    const savedDishes = peekCache<{ presets: Preset[] }>("/api/presets");
-    const savedFoods = peekCache<{ items: JournalFood[] }>("/api/presets/from-journal");
-    if (savedDishes) setDishes(savedDishes.presets);
+    const savedDishes = peekCache<{ dishes: Dish[] }>("/api/menu");
+    const savedFoods = peekCache<{ items: JournalFood[] }>("/api/products/from-journal");
+    if (savedDishes) setDishes(savedDishes.dishes);
     if (savedFoods) setFoods(savedFoods.items);
     void load();
   }, [active]);
 
   /** create — сохраняет новое блюдо, в том числе из карточки продукта, и обновляет список. */
   async function create(value: Nutrition) {
-    await api.createPreset(toPreset(value));
+    await api.createDish(toDish(value));
     setSheet(null);
     toast("Блюдо сохранено");
     await load();
   }
 
   /** update — сохраняет правку существующего блюда. */
-  async function update(dish: Preset, value: Nutrition) {
-    await api.updatePreset(dish.id, toPreset(value));
+  async function update(dish: Dish, value: Nutrition) {
+    await api.updateDish(dish.id, toDish(value));
     setSheet(null);
     toast("Блюдо обновлено");
     await load();
   }
 
   /** apply — кладёт блюдо меню в журнал выбранного дня. */
-  async function apply(dish: Preset) {
+  async function apply(dish: Dish) {
     try {
-      await api.applyPreset(dish.id, date);
+      await api.applyDish(dish.id, date);
       toast(`«${dish.name}» добавлено в журнал`);
     } catch (reason) {
       toast(messageOf(reason, "Не удалось добавить"));
@@ -80,13 +80,13 @@ export function MenuTab({ date, toast, deferDelete, active }: Shared & { active:
   }
 
   /** remove — прячет блюдо и даёт 5 с на отмену; затем удаляет на сервере. */
-  function remove(dish: Preset) {
+  function remove(dish: Dish) {
     setSheet(null);
     setHiddenId(dish.id);
     deferDelete(
       `Блюдо «${dish.name}» удалено`,
       async () => {
-        await api.deletePreset(dish.id);
+        await api.deleteDish(dish.id);
         await load();
         setHiddenId(null);
       },
@@ -192,13 +192,13 @@ export function MenuTab({ date, toast, deferDelete, active }: Shared & { active:
   );
 }
 
-type FoodCardProps = { food: PresetDraft; note?: string; onOpen: () => void; onAdd: () => void };
+type FoodCardProps = { food: DishDraft; note?: string; onOpen: () => void; onAdd: () => void };
 
 /** FoodCard — строка блюда или продукта: тап открывает карточку, плюс сразу добавляет в журнал. */
 function FoodCard({ food, note, onOpen, onAdd }: FoodCardProps) {
   return (
-    <div className="preset-card">
-      <button type="button" className="preset-body" onClick={onOpen}>
+    <div className="dish-card">
+      <button type="button" className="dish-body" onClick={onOpen}>
         <ProductThumb name={food.name} type={food.entry_type} size={44} />
         <div className="item-main">
           <div className="item-name">{food.name}</div>

@@ -9,9 +9,9 @@ from app.services.catalog import name_key
 NUMBER_FIELDS = ("grams_est", "calories", "calories_dev", "protein", "fat", "carbs", "fiber")
 
 
-def frequent_foods(entries_newest_first: Iterable[Any], saved_presets: Iterable[Any], limit: int) -> list[dict]:
+def frequent_foods(entries_newest_first: Iterable[Any], saved_dishes: Iterable[Any], limit: int) -> list[dict]:
     """Одна карточка на продукт с последней порцией. Уже сохранённые блюда меню в список не попадают."""
-    saved = {name_key(preset.name) for preset in saved_presets}
+    saved = {name_key(dish.name) for dish in saved_dishes}
     foods: dict[str, dict] = {}
     for entry in entries_newest_first:
         key = name_key(entry.item_name)

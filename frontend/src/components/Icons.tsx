@@ -7,7 +7,7 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z" />
     </>
   ),
-  presets: <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />,
+  menu: <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />,
   analytics: (
     <>
       <path d="M3 3v18h18" />

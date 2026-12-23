@@ -4,7 +4,7 @@ import { api, isDevMode, messageOf, peekCache } from "../api";
 import { OVER_COLOR, dayMonth, formatTime, hpColor, nowTimeInZone, ru, shiftDate, todayKey, zonedIso } from "../format";
 import { ACHIEVEMENT_COUNT, achievement, balanceColor, daysLabel, heroLevel, heroRank, unlockedCount } from "../game";
 import { SYNCED_EVENT } from "../offline";
-import type { Dashboard, Entry, EntryDraft, Preset } from "../types";
+import type { Dashboard, Dish, Entry, EntryDraft } from "../types";
 import { Icon } from "./Icons";
 import { NutritionForm, type Nutrition } from "./NutritionForm";
 import { ProductThumb } from "./ProductThumb";
@@ -158,9 +158,9 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   }
 
   /** applyDish — добавляет выбранное блюдо меню в журнал этого дня. */
-  async function applyDish(dish: Preset) {
+  async function applyDish(dish: Dish) {
     try {
-      await api.applyPreset(dish.id, date);
+      await api.applyDish(dish.id, date);
       setSheet(null);
       toast(`«${dish.name}» добавлено`);
       await load(date);
@@ -433,17 +433,17 @@ export function JournalTab({ date, setDate, goTo, openSettings, toast, deferDele
   );
 }
 
-type PickerProps = { onClose: () => void; onPick: (dish: Preset) => void; onManage: () => void };
+type PickerProps = { onClose: () => void; onPick: (dish: Dish) => void; onManage: () => void };
 
 /** MenuPicker — шторка «Добавить из меню»: поиск по блюдам. Продукты открываются отдельно на вкладке меню. */
 function MenuPicker({ onClose, onPick, onManage }: PickerProps) {
-  const [dishes, setDishes] = useState<Preset[] | null>(null);
+  const [dishes, setDishes] = useState<Dish[] | null>(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.presets().then(
-      (saved) => setDishes(saved.presets),
+    api.menu().then(
+      (saved) => setDishes(saved.dishes),
       (reason) => setError(messageOf(reason, "Не удалось загрузить меню")),
     );
   }, []);
@@ -453,7 +453,7 @@ function MenuPicker({ onClose, onPick, onManage }: PickerProps) {
   const shown = (dishes ?? []).filter((dish) => dish.name.toLowerCase().includes(needle));
 
   /** row — карточка блюда в списке выбора. */
-  const row = (dish: Preset) => (
+  const row = (dish: Dish) => (
     <button key={dish.id} type="button" className="item-card tappable" onClick={() => onPick(dish)}>
       <ProductThumb name={dish.name} type={dish.entry_type} />
       <div className="item-main">
